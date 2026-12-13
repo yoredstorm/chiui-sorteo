@@ -1,0 +1,45 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt httpx
+      - run: python -m unittest discover -s tests -v
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t chiui-sorteo:test .
+      - run: |
+          docker run -d --name chiui-test -e CHIUI_ADMIN_PASSWORD=ci-only-test-password -p 127.0.0.1:8000:8000 chiui-sorteo:test
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/health; then
+              curl -fsS http://127.0.0.1:8000/live > /dev/null
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs chiui-test
+          exit 1

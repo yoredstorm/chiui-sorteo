@@ -1,0 +1,12 @@
+services:
+  chiui:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8000"
+    environment:
+      CHIUI_ADMIN_PASSWORD: ${CHIUI_ADMIN_PASSWORD:?Configure CHIUI_ADMIN_PASSWORD in .env}
+    volumes:
+      - chiui-data:/app/data
+    restart: unless-stopped
+volumes:
+  chiui-data:

@@ -1,0 +1,145 @@
+"""Chiui Sorteo MVP: one authoritative room, one server process."""
+import asyncio
+import json
+import os
+import secrets
+import sqlite3
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated
+from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect, Depends
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+DATA = Path(os.getenv('CHIUI_DATA', './data'))
+STATIC = Path(os.getenv('CHIUI_STATIC', './frontend/dist'))
+COUNTDOWN_MS, SPIN_MS, LAND_MS = 5000, 9000, 3000
+
+def now_ms(): return time.time_ns() // 1_000_000
+
+def initial(): return {'participants': [], 'draw': None, 'history': [], 'revision': 0}
+
+class Store:
+    def __init__(self, path):
+        self.db = sqlite3.connect(path)
+        self.db.execute('CREATE TABLE IF NOT EXISTS room (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)')
+        self.db.commit()
+        row = self.db.execute('SELECT payload FROM room WHERE id=1').fetchone()
+        self.state = json.loads(row[0]) if row else initial()
+    def save(self, state):
+        state['revision'] += 1
+        with self.db:
+            self.db.execute('INSERT INTO room VALUES (1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload', (json.dumps(state),))
+        self.state = state
+
+def phase(draw, t):
+    if not draw: return 'WAITING'
+    if t < draw['spin_at']: return 'COUNTDOWN'
+    if t < draw['land_at']: return 'SPINNING'
+    if t < draw['finish_at']: return 'REVEALING'
+    return 'COMPLETED'
+
+def public_state(state, viewers, t):
+    draw = state['draw']; status = phase(draw,t)
+    visible = None
+    if draw:
+        visible = {k:v for k,v in draw.items() if k != 'winner_index'}
+        if status in ('REVEALING','COMPLETED'):
+            visible['winner_index'] = draw['winner_index']
+        if status == 'COMPLETED':
+            visible['winner'] = state['participants'][draw['winner_index']]
+    return {'revision':state['revision'], 'status':status, 'participants':state['participants'], 'draw':visible,
+            'history':[h for h in state['history'] if h['finish_at'] <= t], 'viewers':viewers, 'server_time':t}
+
+@asynccontextmanager
+async def lifespan(app):
+    password = os.environ.get('CHIUI_ADMIN_PASSWORD','')
+    if len(password) < 12: raise RuntimeError('Configure CHIUI_ADMIN_PASSWORD (at least 12 characters)')
+    DATA.mkdir(parents=True,exist_ok=True)
+    app.state.store = Store(DATA / 'chiui.sqlite3')
+    app.state.lock = asyncio.Lock()
+    app.state.connections = {}
+    yield
+    app.state.store.db.close()
+
+app = FastAPI(title='Chiui Sorteo', lifespan=lifespan)
+
+def require_admin(authorization: Annotated[str | None, Header()] = None):
+    expected = 'Bearer ' + os.environ['CHIUI_ADMIN_PASSWORD']
+    if not authorization or not secrets.compare_digest(authorization.encode(),expected.encode()):
+        raise HTTPException(401,'Credenciales inválidas')
+
+class Names(BaseModel):
+    names: list[str] = Field(min_length=2,max_length=500)
+
+@app.get('/api/health')
+def health(): return {'ok':True}
+
+@app.get('/api/admin/check',dependencies=[Depends(require_admin)])
+def check(): return {'ok':True}
+
+@app.put('/api/admin/participants',dependencies=[Depends(require_admin)])
+async def participants(body:Names):
+    names = [n.strip() for n in body.names]
+    if any(not n or len(n)>80 for n in names): raise HTTPException(422,'Nombres de 1 a 80 caracteres')
+    async with app.state.lock:
+        store = app.state.store; s = dict(store.state)
+        if phase(s['draw'],now_ms()) not in ('WAITING','COMPLETED'): raise HTTPException(409,'Sorteo en curso')
+        s['participants'] = [{'id':secrets.token_hex(8),'name':n} for n in names]
+        s['draw'] = None
+        store.save(s)
+    return {'ok':True}
+
+@app.post('/api/admin/start',dependencies=[Depends(require_admin)])
+async def start():
+    async with app.state.lock:
+        store = app.state.store; s = dict(store.state); t = now_ms()
+        if phase(s['draw'],t) not in ('WAITING','COMPLETED'): raise HTTPException(409,'Sorteo en curso')
+        if len(s['participants']) < 2: raise HTTPException(422,'Agrega al menos dos participantes')
+        idx = secrets.randbelow(len(s['participants']))
+        d = {'id':secrets.token_hex(8),'spin_at':t+COUNTDOWN_MS,'land_at':t+COUNTDOWN_MS+SPIN_MS,
+             'finish_at':t+COUNTDOWN_MS+SPIN_MS+LAND_MS,'winner_index':idx}
+        s['draw'] = d
+        s['history'] = [*s['history'], {'id':d['id'],'finish_at':d['finish_at'],'winner':s['participants'][idx]}]
+        store.save(s)
+    return {'ok':True,'draw_id':d['id']}
+
+@app.websocket('/ws/live')
+async def live(ws:WebSocket):
+    visitor = ws.query_params.get('visitor','')[:80]
+    if not visitor: await ws.close(code=1008); return
+    await ws.accept()
+    key = secrets.token_hex(12); connections = app.state.connections
+    is_viewer = ws.query_params.get('mode') != 'admin'
+    connections[key] = (visitor,is_viewer)
+    last = time.monotonic(); last_send = 0; previous = None
+    try:
+        while True:
+            t = now_ms()
+            viewers = len({v for v,is_public in connections.values() if is_public})
+            state = public_state(app.state.store.state,viewers,t)
+            signature = (state['revision'],state['status'],viewers)
+            if signature != previous or time.monotonic()-last_send > 4:
+                await asyncio.wait_for(ws.send_json(state),timeout=5)
+                previous=signature; last_send=time.monotonic()
+            if time.monotonic()-last > 30: break
+            try:
+                await asyncio.wait_for(ws.receive_text(),timeout=.5)
+                last=time.monotonic()
+            except asyncio.TimeoutError: pass
+    except (WebSocketDisconnect,RuntimeError,asyncio.TimeoutError): pass
+    finally:
+        connections.pop(key,None)
+        try: await ws.close()
+        except RuntimeError: pass
+
+if (STATIC/'assets').exists(): app.mount('/assets',StaticFiles(directory=STATIC/'assets'),name='assets')
+@app.get('/',include_in_schema=False)
+@app.get('/live',include_in_schema=False)
+@app.get('/screen',include_in_schema=False)
+@app.get('/admin',include_in_schema=False)
+def frontend():
+    if not (STATIC/'index.html').exists(): raise HTTPException(503,'Compila el frontend primero')
+    return FileResponse(STATIC/'index.html')
