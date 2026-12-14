@@ -10,7 +10,12 @@ test('admin, mobile and landscape viewers receive the same result',async({browse
  await admin.getByRole('button',{name:'Guardar participantes'}).click();
  await expect(mobile.getByText('2 conectados',{exact:false})).toBeVisible({timeout:15000});
  await expect(mobile.getByText('Ver participantes (5)')).toBeVisible({timeout:15000});
- await admin.getByLabel('Temática del escenario').selectOption('christmas');
+ await expect(admin.locator('.brand')).toContainText('CHIHUI');
+ await expect(admin.getByLabel('Temática del escenario').locator('option')).toHaveCount(4);
+ for(const theme of ['birthday','halloween','christmas']){
+  await admin.getByLabel('Temática del escenario').selectOption(theme);
+  await expect(mobile.locator('.app-theme')).toHaveAttribute('data-theme',theme);
+ }
  await expect(mobile.locator('.app-theme')).toHaveAttribute('style',/--stage-background: #10271f/);
  await mobile.getByRole('button',{name:'Enviar corazón'}).click();
  await expect(landscape.getByRole('button',{name:'Enviar corazón'})).toContainText('1');

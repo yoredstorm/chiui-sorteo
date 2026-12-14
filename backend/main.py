@@ -1,4 +1,4 @@
-"""Chiui Sorteo MVP: one authoritative room, one server process."""
+"""CHIHUI Sorteo MVP: one authoritative room, one server process."""
 import asyncio
 import json
 import os
@@ -51,7 +51,7 @@ def public_state(state, viewers, t):
         if status == 'COMPLETED':
             visible['winner'] = state['participants'][draw['winner_index']]
     return {'revision':state['revision'], 'status':status, 'participants':state['participants'], 'draw':visible,
-            'history':[h for h in state['history'] if h['finish_at'] <= t], 'viewers':viewers, 'server_time':t, 'theme':state.get('theme','classic')}
+            'history':[h for h in state['history'] if h['finish_at'] <= t], 'viewers':viewers, 'server_time':t, 'theme':state.get('theme','classic') if state.get('theme') in ('classic','christmas','halloween','birthday') else 'classic'}
 
 @asynccontextmanager
 async def lifespan(app):
@@ -73,7 +73,7 @@ def require_admin(authorization: Annotated[str | None, Header()] = None):
         raise HTTPException(401,'Credenciales inválidas')
 
 class Theme(BaseModel):
-    theme: Literal['classic','christmas','halloween','birthday','corporate']
+    theme: Literal['classic','christmas','halloween','birthday' ]
 
 @app.put('/api/admin/theme',dependencies=[Depends(require_admin)])
 async def set_theme(body:Theme):

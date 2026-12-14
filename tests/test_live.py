@@ -12,6 +12,10 @@ class LiveTests(unittest.TestCase):
             headers={'Authorization':'Bearer test-only-password-123'}
             with TestClient(main.app) as client:
                 self.assertEqual(client.post('/api/admin/start').status_code,401)
+                self.assertEqual(client.put('/api/admin/theme',headers=headers,json={'theme':'corporate'}).status_code,422)
+                self.assertEqual(client.put('/api/admin/theme',headers=headers,json={'theme':'birthday'}).status_code,200)
+                legacy=main.initial(); legacy['theme']='corporate'
+                self.assertEqual(main.public_state(legacy,0,main.now_ms())['theme'],'classic')
                 self.assertEqual(client.post('/api/admin/start',headers=headers).status_code,422)
                 self.assertEqual(client.put('/api/admin/participants',headers=headers,json={'names':['Ana','Luis','Gizmo']}).status_code,200)
                 with client.websocket_connect('/ws/live?visitor=a') as a:

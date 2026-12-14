@@ -1,8 +1,8 @@
 {
-  "name": "chiui-sorteo",
+  "name": "chihui-sorteo",
   "private": true,
   "license": "MIT",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -1,4 +1,4 @@
-# Chiui Sorteo
+# CHIHUI Sorteo
 
 **La suerte tiene cuatro patitas.** Plataforma abierta de sorteos en vivo con ruleta Three.js y mascota chihuahua. Licencia MIT.
 
@@ -55,3 +55,9 @@ CI compila el frontend y ejecuta pruebas del backend. El MVP no está certificad
 - Bloom en calidad alta, cámara de celebración, trofeo 3D, sombras y luces más suaves.
 - Cinco temas sincronizados, elegidos por el administrador y persistidos en SQLite. Los cambios se bloquean durante el sorteo.
 - Corazones y huellitas en vivo, contadores de sesión con límite por conexión; se reinician al reiniciar servidor.
+
+## v0.2.2 — CHIHUI immersive seasonal stage
+- Corrected brand to CHIHUI; repository name, data path and environment variables remain unchanged for compatibility.
+- Transparent WebGL canvas, reduced exposure and studio lighting, no full-screen bloom (the previous pass produced an opaque black background). Soft CSS glow preserves the stage background.
+- 3D costumes and seasonal props: Christmas hat, tree, gifts and snow; Halloween witch hat, pumpkins, bats and moon; birthday party hat, balloons and gifts. Classic remains undecorated. Corporate retired; previously saved corporate theme maps to classic.
+- No external 3D assets or additional runtime dependencies; procedural models remain. Visual inspection on physical devices is still recommended.
