@@ -1,5 +1,6 @@
 import {validTheme,type ThemeName} from './themes';
 import {fitWinnerName} from './share-layout.mjs';
+import {PREMIUM_NAME_BOX} from './share-premium-layout.mjs';
 
 export const W=1080,H=1350;
 const templates={
@@ -8,6 +9,11 @@ const templates={
  halloween:new URL('./assets/share/halloween.svg',import.meta.url).href,
  birthday:new URL('./assets/share/birthday.svg',import.meta.url).href
 };
+// Vite includes the approved raster assets when installed. Retain the old SVGs
+// so an installation without the optional image pack still builds and shares.
+const premiumTemplates=import.meta.glob<string>('./assets/share/*.png',{eager:true,query:'?url',import:'default'});
+function premiumUrl(theme:ThemeName){return premiumTemplates['./assets/share/'+validTheme(theme)+'.png'];}
+export function hasPremiumTemplate(theme:ThemeName){return Boolean(premiumUrl(theme));}
 const artwork={
  classic:{accent:'#f8c770',ink:'#fff4dc',headline:'¡LA SUERTE SONRÍE!',caption:'Una alegría para toda la manada'},
  christmas:{accent:'#f8d58b',ink:'#fff5df',headline:'¡NAVIDAD CON SUERTE!',caption:'La magia de compartir'},
@@ -20,7 +26,29 @@ function loadImage(url:string):Promise<HTMLImageElement>{
 function centered(c:CanvasRenderingContext2D,text:string,y:number,size:number,color:string,weight=800){
  c.font=weight+' '+size+'px system-ui, sans-serif';c.fillStyle=color;c.fillText(text,540,y,940);
 }
+function png(canvas:HTMLCanvasElement){
+ return new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('No se pudo crear el PNG')),'image/png'));
+}
+async function renderPremiumWinner(name:string,url:string){
+ const image=await loadImage(url);
+ const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
+ const c=canvas.getContext('2d');if(!c)throw new Error('No se pudo inicializar la imagen');
+ c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';c.drawImage(image,0,0,W,H);
+ // The approved artwork already contains the logo, title, decorations and winner banner.
+ // Only the winner name is painted over the empty plaque.
+ const box=PREMIUM_NAME_BOX;
+ const font=(size:number)=>'900 '+size+'px Georgia, "Times New Roman", serif';
+ const fit=fitWinnerName(name,(line:string,size:number)=>{c.font=font(size);const m=c.measureText(line);return Math.max(m.width,m.actualBoundingBoxLeft+m.actualBoundingBoxRight||0)},box.width,box.height);
+ c.save();
+ c.beginPath();c.rect(box.x,box.y,box.width,box.height);c.clip();
+ c.textAlign='center';c.textBaseline='middle';c.font=font(fit.size);c.fillStyle='#40154e';
+ fit.lines.forEach((line:string,i:number)=>c.fillText(line,box.x+box.width/2,box.y+box.height/2+(i-(fit.lines.length-1)/2)*fit.lineHeight));
+ c.restore();
+ return png(canvas);
+}
 export async function renderWinnerCard(name:string,themeName:ThemeName,logoUrl:string){
+ const premium=premiumUrl(themeName);
+ if(premium)return renderPremiumWinner(name,premium);
  const theme=validTheme(themeName),style=artwork[theme];
  const [background,logo]=await Promise.all([loadImage(templates[theme]),loadImage(logoUrl)]);
  const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
