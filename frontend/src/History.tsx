@@ -1,0 +1,14 @@
+import React,{useState,useMemo} from 'react';
+type Entry={id:string,winner:{id:string,name:string},finish_at:number};
+const PAGE=8;
+function csvCell(value:string){const safe=/^[\s]*[=+\-@\t\r]/.test(value)?"'"+value:value;return '"'+safe.replace(/"/g,'""')+'"';}
+export function History({entries}:{entries:Entry[]}){
+  const [query,setQuery]=useState(''),[page,setPage]=useState(0);
+  const rows=useMemo(()=>entries.map((e,i)=>({...e,round:i+1})).reverse(),[entries]);
+  const filtered=rows.filter(e=>e.winner.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const pages=Math.max(1,Math.ceil(filtered.length/PAGE)),current=Math.min(page,pages-1);
+  const unique=new Set(entries.map(e=>e.winner.name.trim().toLocaleLowerCase())).size;
+  const latest=rows[0];
+  function download(){const csv=['Ronda,Ganador,Fecha UTC',...rows.map(e=>[e.round,csvCell(e.winner.name),new Date(e.finish_at).toISOString()].join(','))].join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='chiui-historial.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  return <section className="history-panel"><div className="history-heading"><div><span className="eyebrow">RESULTADOS EN DIRECTO</span><h3>Historial de sorteos</h3></div><button className="history-export" onClick={download} disabled={!rows.length} title="Descargar historial CSV">↓ CSV</button></div><div className="history-kpis"><div><b>{entries.length}</b><small>Rondas</small></div><div><b>{unique}</b><small>Nombres únicos</small></div></div>{latest&&<div className="history-latest"><span className="history-trophy" aria-hidden="true">★</span><div><small>Último ganador · Ronda {latest.round}</small><strong>{latest.winner.name}</strong></div></div>}<input aria-label="Buscar ganador" placeholder="Buscar ganador…" value={query} onChange={e=>{setQuery(e.target.value);setPage(0)}}/><div className="history-list" role="list">{filtered.slice(current*PAGE,(current+1)*PAGE).map(e=><article className="history-entry" key={e.id} role="listitem"><span className="history-round">#{String(e.round).padStart(2,'0')}</span><div><strong>{e.winner.name}</strong><time dateTime={new Date(e.finish_at).toISOString()}>{new Date(e.finish_at).toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'})}</time></div><span className="history-check" aria-label="Resultado registrado">✓</span></article>)}{!filtered.length&&<p className="history-empty">{rows.length?'No hay coincidencias.':'El primer ganador aparecerá aquí.'}</p>}</div>{pages>1&&<div className="history-pagination"><button disabled={!current} onClick={()=>setPage(current-1)}>‹</button><small>{current+1} / {pages}</small><button disabled={current===pages-1} onClick={()=>setPage(current+1)}>›</button></div>}</section>;
+}
