@@ -1,7 +1,11 @@
 import {useEffect,useRef,useState} from 'react';
-export function useShowAudio(status:string,remaining:number){
+import type {RefObject} from 'react';
+import {angleAt,wheelTickIndex} from './wheel-layout.mjs';
+type Draw={id:string,spin_at:number,land_at:number,finish_at:number,winner_index?:number,motion?:string};
+export function useShowAudio(status:string,remaining:number,draw:Draw|null,count:number,clock:RefObject<number>){
  const ctx=useRef<AudioContext|null>(null),[enabled,setEnabled]=useState(false);
  const previous=useRef('');
+ const live=useRef({draw,count,clock});live.current={draw,count,clock};
  async function toggle(){
   if(enabled){setEnabled(false);await ctx.current?.suspend();return;}
   try{if(!ctx.current)ctx.current=new AudioContext();await ctx.current.resume();setEnabled(true)}catch{setEnabled(false)}
@@ -20,6 +24,26 @@ export function useShowAudio(status:string,remaining:number){
   else if(status==='REVEALING')tone(330,0,.7);
   else if(status==='COMPLETED')[523.25,659.25,783.99,1046.5].forEach((f,i)=>tone(f,i*.13,.48,.07));
  },[enabled,status,remaining]);
+ // Mechanical ticks follow actual crossed pegs, even during reverse motion.
+ useEffect(()=>{
+  if(!enabled)return;
+  let frame=0,lastId='',lastTooth=0,lastTime=0,lastSound=0;
+  function tick(){
+   const {draw,count,clock}=live.current,context=ctx.current,t=Date.now()+clock.current;
+   if(draw&&count>=2&&t>=draw.spin_at&&t<draw.finish_at&&context?.state==='running'){
+    const tooth=wheelTickIndex(angleAt(draw,count,t),count);
+    if(lastId===draw.id&&t>=lastTime&&t-lastTime<180&&tooth!==lastTooth&&t-lastSound>=48){
+     const now=context.currentTime,osc=context.createOscillator(),gain=context.createGain();
+     osc.type='triangle';osc.frequency.setValueAtTime(1450,now);osc.frequency.exponentialRampToValueAtTime(380,now+.023);
+     gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.055,now+.002);gain.gain.exponentialRampToValueAtTime(.0001,now+.035);
+     osc.connect(gain);gain.connect(context.destination);osc.start(now);osc.stop(now+.04);lastSound=t;
+    }
+    lastId=draw.id;lastTooth=tooth;lastTime=t;
+   }else lastId='';
+   frame=requestAnimationFrame(tick);
+  }
+  frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame);
+ },[enabled]);
  useEffect(()=>()=>{void ctx.current?.close()},[]);
  return {enabled,toggle};
 }

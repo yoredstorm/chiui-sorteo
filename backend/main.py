@@ -187,7 +187,7 @@ async def start():
         idx = secrets.randbelow(len(pool))
         winner = pool[idx]
         d = {'id':secrets.token_hex(8),'spin_at':t+COUNTDOWN_MS,'land_at':t+COUNTDOWN_MS+SPIN_MS,
-             'finish_at':t+COUNTDOWN_MS+SPIN_MS+LAND_MS,'winner_index':idx,'pool':[person['id'] for person in pool]}
+             'finish_at':t+COUNTDOWN_MS+SPIN_MS+LAND_MS,'winner_index':idx,'motion':'weighted-v1','pool':[person['id'] for person in pool]}
         s['draw'] = d
         s['history'] = [*s['history'], {'id':d['id'],'finish_at':d['finish_at'],'winner':winner}]
         store.save(s)

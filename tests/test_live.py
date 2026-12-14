@@ -28,9 +28,11 @@ class LiveTests(unittest.TestCase):
                             self.assertEqual(client.post('/api/admin/start',headers=headers).status_code,409)
                             self.assertEqual(client.put('/api/admin/participants',headers=headers,json={'names':['X','Y']}).status_code,409)
                             s=main.app.state.store.state; d=s['draw']
+                            self.assertEqual(d['motion'],'weighted-v1')
                             for t in (d['spin_at']-1,d['land_at']-1):
                                 out=main.public_state(s,2,t)
                                 self.assertNotIn('winner_index',out['draw']); self.assertEqual(out['history'],[])
+                                self.assertEqual(out['draw']['motion'],'weighted-v1')
                             reveal=main.public_state(s,2,d['land_at']); self.assertIn('winner_index',reveal['draw'])
                             final=main.public_state(s,2,d['finish_at']); self.assertEqual(final['draw']['winner'],s['participants'][d['winner_index']]); self.assertEqual(len(final['history']),1)
             with TestClient(main.app):
