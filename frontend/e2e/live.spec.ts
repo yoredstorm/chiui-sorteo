@@ -30,6 +30,24 @@ test('admin, mobile and landscape viewers receive the same result',async({browse
  const winner=await admin.locator('.winner-result').innerText();
  expect(['Kira','Gizmito','Perlita','Riu','María Fernanda Pimentel de los Santos']).toContain(winner);
  for(const page of [mobile,landscape]){await expect(page.locator('.winner-result')).toHaveText(winner);await expect(page.getByRole('button',{name:'Compartir ganador'})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();}
+ // Inspect all four share templates on a real browser and download a PNG.
+ for(const theme of ['classic','birthday','halloween','christmas']){
+  await admin.getByLabel('Temática del escenario').selectOption(theme);
+  await expect(mobile.locator('.app-theme')).toHaveAttribute('data-theme',theme);
+  await mobile.getByRole('button',{name:'Compartir ganador'}).click();
+  const dialog=mobile.getByRole('dialog',{name:'Comparte la alegría'});
+  await expect(dialog).toBeVisible();
+  const preview=dialog.getByRole('img',{name:'Tarjeta de ganador: '+winner});
+  await expect(preview).toBeVisible({timeout:15000});
+  await expect.poll(()=>preview.evaluate((img:HTMLImageElement)=>[img.naturalWidth,img.naturalHeight])).toEqual([1080,1350]);
+  if(theme==='christmas'){
+   const downloaded=mobile.waitForEvent('download');
+   await dialog.getByRole('button',{name:'Descargar PNG'}).click();
+   expect((await downloaded).suggestedFilename()).toBe('chihui-ganador.png');
+  }
+  await dialog.getByRole('button',{name:'Cerrar vista previa'}).click();
+  await expect(dialog).toHaveCount(0);
+ }
  await expect(admin.getByRole('button',{name:'Compartir ganador'})).toHaveCount(0);
  await expect(admin.locator('.history-latest strong')).toHaveText(winner);
  await expect(admin.locator('.history-won').first()).toHaveText('Ya ganó');
