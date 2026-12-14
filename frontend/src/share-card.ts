@@ -31,8 +31,8 @@ export async function renderWinnerCard(name:string,themeName:ThemeName,logoUrl:s
  c.textAlign='center';c.textBaseline='middle';
  centered(c,'CHIHUI',383,104,style.ink,950);
  centered(c,'S O R T E O',470,30,style.accent,850);
- centered(c,style.headline,540,44,style.ink,900);
- centered(c,style.caption,598,26,style.ink,600);
+ centered(c,style.headline,524,44,style.ink,900);
+ centered(c,style.caption,566,26,style.ink,600);
  centered(c,'¡TENEMOS GANADOR!',918,31,style.accent,850);
  const font=(size:number)=>'900 '+size+'px system-ui, sans-serif';
  const fit=fitWinnerName(name,(value:string,size:number)=>{c.font=font(size);return c.measureText(value).width});
