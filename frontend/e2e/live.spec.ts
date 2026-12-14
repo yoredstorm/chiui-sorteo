@@ -10,6 +10,10 @@ test('admin, mobile and landscape viewers receive the same result',async({browse
  await admin.getByRole('button',{name:'Guardar participantes'}).click();
  await expect(mobile.getByText('2 conectados',{exact:false})).toBeVisible({timeout:15000});
  await expect(mobile.getByText('Ver participantes (5)')).toBeVisible({timeout:15000});
+ await admin.getByLabel('Temática del escenario').selectOption('christmas');
+ await expect(mobile.locator('.app-theme')).toHaveAttribute('style',/--stage-background: #10271f/);
+ await mobile.getByRole('button',{name:'Enviar corazón'}).click();
+ await expect(landscape.getByRole('button',{name:'Enviar corazón'})).toContainText('1');
  await mobile.getByLabel('Calidad gráfica').selectOption('2d');
  await landscape.getByLabel('Calidad gráfica').selectOption('low');
  await admin.getByRole('button',{name:'Iniciar sorteo en vivo'}).click();

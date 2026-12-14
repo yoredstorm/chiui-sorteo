@@ -49,3 +49,9 @@ CI compila el frontend y ejecuta pruebas del backend. El MVP no está certificad
 - PostgreSQL, Redis, salas múltiples y auditoría.
 - Excel/CSV, premios, QR, ganadores únicos y OBS.
 - Pruebas de navegador y carga, verificación criptográfica pública.
+
+## v0.2.1 — Visual polish
+- Chihuahua procedural rediseñado: orejas esculpidas, hocico natural, ojos más pequeños, postura sentada y animación suave. No incluye un modelo artístico GLB.
+- Bloom en calidad alta, cámara de celebración, trofeo 3D, sombras y luces más suaves.
+- Cinco temas sincronizados, elegidos por el administrador y persistidos en SQLite. Los cambios se bloquean durante el sorteo.
+- Corazones y huellitas en vivo, contadores de sesión con límite por conexión; se reinician al reiniciar servidor.

@@ -7,7 +7,7 @@ import sqlite3
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect, Depends
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -19,7 +19,7 @@ COUNTDOWN_MS, SPIN_MS, LAND_MS = 5000, 9000, 3000
 
 def now_ms(): return time.time_ns() // 1_000_000
 
-def initial(): return {'participants': [], 'draw': None, 'history': [], 'revision': 0}
+def initial(): return {'participants': [], 'draw': None, 'history': [], 'revision': 0, 'theme': 'classic'}
 
 class Store:
     def __init__(self, path):
@@ -51,7 +51,7 @@ def public_state(state, viewers, t):
         if status == 'COMPLETED':
             visible['winner'] = state['participants'][draw['winner_index']]
     return {'revision':state['revision'], 'status':status, 'participants':state['participants'], 'draw':visible,
-            'history':[h for h in state['history'] if h['finish_at'] <= t], 'viewers':viewers, 'server_time':t}
+            'history':[h for h in state['history'] if h['finish_at'] <= t], 'viewers':viewers, 'server_time':t, 'theme':state.get('theme','classic')}
 
 @asynccontextmanager
 async def lifespan(app):
@@ -61,6 +61,7 @@ async def lifespan(app):
     app.state.store = Store(DATA / 'chiui.sqlite3')
     app.state.lock = asyncio.Lock()
     app.state.connections = {}
+    app.state.reactions = {'heart':0,'paw':0}
     yield
     app.state.store.db.close()
 
@@ -70,6 +71,18 @@ def require_admin(authorization: Annotated[str | None, Header()] = None):
     expected = 'Bearer ' + os.environ['CHIUI_ADMIN_PASSWORD']
     if not authorization or not secrets.compare_digest(authorization.encode(),expected.encode()):
         raise HTTPException(401,'Credenciales inválidas')
+
+class Theme(BaseModel):
+    theme: Literal['classic','christmas','halloween','birthday','corporate']
+
+@app.put('/api/admin/theme',dependencies=[Depends(require_admin)])
+async def set_theme(body:Theme):
+    async with app.state.lock:
+        store=app.state.store; s=dict(store.state)
+        if phase(s['draw'],now_ms()) not in ('WAITING','COMPLETED'): raise HTTPException(409,'Sorteo en curso')
+        s['theme']=body.theme
+        store.save(s)
+    return {'ok':True}
 
 class Names(BaseModel):
     names: list[str] = Field(min_length=2,max_length=500)
@@ -114,20 +127,24 @@ async def live(ws:WebSocket):
     key = secrets.token_hex(12); connections = app.state.connections
     is_viewer = ws.query_params.get('mode') != 'admin'
     connections[key] = (visitor,is_viewer)
-    last = time.monotonic(); last_send = 0; previous = None
+    last = time.monotonic(); last_send = 0; previous = None; last_reaction = -100.0
     try:
         while True:
             t = now_ms()
             viewers = len({v for v,is_public in connections.values() if is_public})
             state = public_state(app.state.store.state,viewers,t)
-            signature = (state['revision'],state['status'],viewers)
+            state['reactions'] = dict(app.state.reactions)
+            signature = (state['revision'],state['status'],viewers,*state['reactions'].values())
             if signature != previous or time.monotonic()-last_send > 4:
                 await asyncio.wait_for(ws.send_json(state),timeout=5)
                 previous=signature; last_send=time.monotonic()
             if time.monotonic()-last > 30: break
             try:
-                await asyncio.wait_for(ws.receive_text(),timeout=.5)
+                message = await asyncio.wait_for(ws.receive_text(),timeout=.5)
                 last=time.monotonic()
+                if is_viewer and message in ('reaction:heart','reaction:paw') and last-last_reaction >= 2:
+                    app.state.reactions[message.split(':')[1]] += 1
+                    last_reaction=last
             except asyncio.TimeoutError: pass
     except (WebSocketDisconnect,RuntimeError,asyncio.TimeoutError): pass
     finally:
