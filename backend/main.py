@@ -19,7 +19,7 @@ COUNTDOWN_MS, SPIN_MS, LAND_MS = 5000, 9000, 3000
 
 def now_ms(): return time.time_ns() // 1_000_000
 
-def initial(): return {'participants': [], 'draw': None, 'history': [], 'revision': 0, 'theme': 'classic'}
+def initial(): return {'participants': [], 'draw': None, 'history': [], 'revision': 0, 'theme': 'classic', 'event_id': secrets.token_hex(12)}
 
 class Store:
     def __init__(self, path):
@@ -50,7 +50,7 @@ def public_state(state, viewers, t):
             visible['winner_index'] = draw['winner_index']
         if status == 'COMPLETED':
             visible['winner'] = state['participants'][draw['winner_index']]
-    return {'revision':state['revision'], 'status':status, 'participants':state['participants'], 'draw':visible,
+    return {'revision':state['revision'], 'event_id':state.get('event_id','legacy'), 'status':status, 'participants':state['participants'], 'draw':visible,
             'history':[h for h in state['history'] if h['finish_at'] <= t], 'viewers':viewers, 'server_time':t, 'theme':state.get('theme','classic') if state.get('theme') in ('classic','christmas','halloween','birthday') else 'classic'}
 
 @asynccontextmanager
@@ -65,7 +65,7 @@ async def lifespan(app):
     yield
     app.state.store.db.close()
 
-app = FastAPI(title='Chiui Sorteo', lifespan=lifespan)
+app = FastAPI(title='CHIHUI Sorteo', lifespan=lifespan)
 
 def require_admin(authorization: Annotated[str | None, Header()] = None):
     expected = 'Bearer ' + os.environ['CHIUI_ADMIN_PASSWORD']
@@ -83,6 +83,25 @@ async def set_theme(body:Theme):
         s['theme']=body.theme
         store.save(s)
     return {'ok':True}
+
+class ResetEvent(BaseModel):
+    confirm: Literal[True]
+    expected_revision: int = Field(ge=0)
+
+@app.post('/api/admin/new-event',dependencies=[Depends(require_admin)])
+async def new_event(body:ResetEvent):
+    """Start a clean event, preserving theme, configuration and live connections."""
+    async with app.state.lock:
+        store = app.state.store
+        s = dict(store.state)
+        if phase(s['draw'],now_ms()) not in ('WAITING','COMPLETED'):
+            raise HTTPException(409,'No puedes reiniciar mientras hay un sorteo en curso')
+        if s['revision'] != body.expected_revision:
+            raise HTTPException(409,'El evento cambió. Revisa los datos y confirma de nuevo')
+        s.update(participants=[],draw=None,history=[],event_id=secrets.token_hex(12))
+        store.save(s)
+        app.state.reactions = {'heart':0,'paw':0}
+        return {'ok':True,'event_id':s['event_id'],'revision':s['revision']}
 
 class Names(BaseModel):
     names: list[str] = Field(min_length=2,max_length=500)

@@ -36,4 +36,37 @@ class LiveTests(unittest.TestCase):
             with TestClient(main.app):
                 self.assertEqual(main.app.state.store.state['draw']['id'],d['id'])
 
+    def test_new_event_reset_is_protected_and_persistent(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(main,'DATA',Path(tmp)), patch.dict(os.environ,{'CHIUI_ADMIN_PASSWORD':'test-only-password-123'}):
+            headers={'Authorization':'Bearer test-only-password-123'}
+            with TestClient(main.app) as client:
+                self.assertEqual(client.put('/api/admin/theme',headers=headers,json={'theme':'birthday'}).status_code,200)
+                self.assertEqual(client.put('/api/admin/participants',headers=headers,json={'names':['Ana','Luis']}).status_code,200)
+                self.assertEqual(client.post('/api/admin/start',headers=headers).status_code,200)
+                s=main.app.state.store.state; old_id=s['event_id']; rev=s['revision']; finish=s['draw']['finish_at']
+                body={'confirm':True,'expected_revision':rev}
+                self.assertEqual(client.post('/api/admin/new-event',json=body).status_code,401)
+                self.assertEqual(client.post('/api/admin/new-event',headers=headers,json=body).status_code,409)
+                with patch.object(main,'now_ms',return_value=finish+1):
+                    self.assertEqual(client.post('/api/admin/new-event',headers=headers,json={'confirm':False,'expected_revision':rev}).status_code,422)
+                    self.assertEqual(client.post('/api/admin/new-event',headers=headers,json={'confirm':True,'expected_revision':rev-1}).status_code,409)
+                    main.app.state.reactions['heart']=5
+                    result=client.post('/api/admin/new-event',headers=headers,json=body)
+                    self.assertEqual(result.status_code,200)
+                    s=main.app.state.store.state
+                    self.assertNotEqual(s['event_id'],old_id)
+                    self.assertEqual(s['revision'],rev+1)
+                    self.assertEqual(s['participants'],[])
+                    self.assertEqual(s['history'],[])
+                    self.assertIsNone(s['draw'])
+                    self.assertEqual(s['theme'],'birthday')
+                    self.assertEqual(main.app.state.reactions,{'heart':0,'paw':0})
+                    self.assertEqual(main.public_state(s,2,finish+1)['status'],'WAITING')
+                self.assertEqual(client.post('/api/admin/start',headers=headers).status_code,422)
+                new_id=s['event_id']
+            with TestClient(main.app) as client:
+                self.assertEqual(main.app.state.store.state['event_id'],new_id)
+                self.assertEqual(main.app.state.store.state['history'],[])
+                self.assertEqual(client.put('/api/admin/participants',headers=headers,json={'names':['Perla','Gizmo']}).status_code,200)
+
 if __name__=='__main__': unittest.main()

@@ -29,5 +29,23 @@ test('admin, mobile and landscape viewers receive the same result',async({browse
  await expect(admin.locator('.history-latest strong')).toHaveText(winner);
  await admin.getByLabel('Buscar ganador').fill(winner);
  await expect(admin.locator('.history-entry').first()).toContainText(winner);
+ await admin.getByRole('button',{name:'Nuevo sorteo'}).click();
+ await expect(admin.getByText('¿Empezar desde cero?')).toBeVisible();
+ await admin.getByRole('button',{name:'Cancelar',exact:true}).click();
+ await expect(admin.locator('.history-latest strong')).toHaveText(winner);
+ await admin.getByRole('button',{name:'Nuevo sorteo'}).click();
+ await admin.getByRole('button',{name:'Borrar y empezar'}).click();
+ for(const page of [admin,mobile,landscape]){
+  await expect(page.getByText('Ver participantes (0)')).toBeVisible({timeout:15000});
+  await expect(page.locator('.winner-result')).toHaveCount(0);
+  await expect(page.locator('.app-theme')).toHaveAttribute('data-theme','christmas');
+ }
+ await expect(admin.getByLabel('Participantes (uno por línea)')).toHaveValue('');
+ await expect(admin.locator('.history-entry')).toHaveCount(0);
+ await expect(mobile.getByRole('button',{name:'Enviar corazón'})).toContainText('0');
+ await expect(mobile.getByText('2 conectados',{exact:false})).toBeVisible();
+ await admin.getByLabel('Participantes (uno por línea)').fill('Nuevo A\nNuevo B');
+ await admin.getByRole('button',{name:'Guardar participantes'}).click();
+ await expect(mobile.getByText('Ver participantes (2)')).toBeVisible();
  await Promise.all([admin.close(),mobile.close(),landscape.close()]);
 });
