@@ -29,3 +29,23 @@ export function fitLabel(text, count, measure) {
   }
   return {...box,...best};
 }
+
+// Coast with the inertia of a heavy disk: speed falls in a straight line
+// and is exactly zero when the pointer reaches the winner. No rebound.
+const CRUISE_PER_MS = TAU * 1.1 / 1000;
+export function angleAt(draw, count, time) {
+  if (!draw || !count || time < draw.spin_at) return 0;
+  const elapsed = (time - draw.spin_at) * CRUISE_PER_MS;
+  if (time < draw.land_at || draw.winner_index === undefined || draw.winner_index === null) return elapsed;
+  const base = (draw.land_at - draw.spin_at) * CRUISE_PER_MS;
+  const final = draw.winner_index * TAU / count;
+  const offset = ((final - base) % TAU + TAU) % TAU;
+  const span = draw.finish_at - draw.land_at;
+  if (span <= 0) return base + offset;
+  const idealTurns = CRUISE_PER_MS * span / TAU / 2;
+  const whole = Math.max(0, Math.round(idealTurns - offset / TAU));
+  const delta = whole * TAU + offset;
+  const p = Math.max(0, Math.min(1, (time - draw.land_at) / span));
+  const progress = 1 - (1 - p) ** 2;
+  return base + delta * progress;
+}

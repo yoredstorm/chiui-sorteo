@@ -15,11 +15,11 @@ from pydantic import BaseModel, Field
 
 DATA = Path(os.getenv('CHIUI_DATA', './data'))
 STATIC = Path(os.getenv('CHIUI_STATIC', './frontend/dist'))
-COUNTDOWN_MS, SPIN_MS, LAND_MS = 5000, 9000, 3000
+COUNTDOWN_MS, SPIN_MS, LAND_MS = 5000, 6000, 9000
 
 def now_ms(): return time.time_ns() // 1_000_000
 
-def initial(): return {'participants': [], 'draw': None, 'history': [], 'revision': 0, 'theme': 'classic', 'event_id': secrets.token_hex(12)}
+def initial(): return {'participants': [], 'draw': None, 'history': [], 'revision': 0, 'theme': 'classic', 'event_id': secrets.token_hex(12), 'unique_winners': False}
 
 class Store:
     def __init__(self, path):
@@ -41,6 +41,42 @@ def phase(draw, t):
     if t < draw['finish_at']: return 'REVEALING'
     return 'COMPLETED'
 
+def won_ids(state):
+    won = set()
+    for entry in state.get('history', []):
+        winner = entry.get('winner') or {}
+        if winner.get('id'): won.add(winner['id'])
+    return won
+
+def eligible_people(state):
+    people = state['participants']
+    if not state.get('unique_winners'): return list(people)
+    won = won_ids(state)
+    return [person for person in people if person['id'] not in won]
+
+def pool_people(state, draw):
+    people = {person['id']: person for person in state['participants']}
+    ids = draw.get('pool')
+    if not ids: return state['participants']
+    ordered = []
+    for pid in ids:
+        person = people.get(pid)
+        if not person: return state['participants']
+        ordered.append(person)
+    return ordered
+
+def assign_participants(existing, names):
+    used = set()
+    chosen = []
+    for name in names:
+        match = next((person for person in existing if person['name'] == name and person['id'] not in used), None)
+        if match:
+            used.add(match['id'])
+            chosen.append({'id': match['id'], 'name': name})
+        else:
+            chosen.append({'id': secrets.token_hex(8), 'name': name})
+    return chosen
+
 def public_state(state, viewers, t):
     draw = state['draw']; status = phase(draw,t)
     visible = None
@@ -49,9 +85,12 @@ def public_state(state, viewers, t):
         if status in ('REVEALING','COMPLETED'):
             visible['winner_index'] = draw['winner_index']
         if status == 'COMPLETED':
-            visible['winner'] = state['participants'][draw['winner_index']]
+            pool = pool_people(state, draw)
+            idx = draw['winner_index']
+            if isinstance(idx, int) and 0 <= idx < len(pool): visible['winner'] = pool[idx]
     return {'revision':state['revision'], 'event_id':state.get('event_id','legacy'), 'status':status, 'participants':state['participants'], 'draw':visible,
-            'history':[h for h in state['history'] if h['finish_at'] <= t], 'viewers':viewers, 'server_time':t, 'theme':state.get('theme','classic') if state.get('theme') in ('classic','christmas','halloween','birthday') else 'classic'}
+            'history':[h for h in state['history'] if h['finish_at'] <= t], 'viewers':viewers, 'server_time':t, 'unique_winners':bool(state.get('unique_winners', False)),
+            'theme':state.get('theme','classic') if state.get('theme') in ('classic','christmas','halloween','birthday') else 'classic'}
 
 @asynccontextmanager
 async def lifespan(app):
@@ -81,6 +120,18 @@ async def set_theme(body:Theme):
         store=app.state.store; s=dict(store.state)
         if phase(s['draw'],now_ms()) not in ('WAITING','COMPLETED'): raise HTTPException(409,'Sorteo en curso')
         s['theme']=body.theme
+        store.save(s)
+    return {'ok':True}
+
+class Rules(BaseModel):
+    unique_winners: bool
+
+@app.put('/api/admin/rules',dependencies=[Depends(require_admin)])
+async def set_rules(body:Rules):
+    async with app.state.lock:
+        store=app.state.store; s=dict(store.state)
+        if phase(s['draw'],now_ms()) not in ('WAITING','COMPLETED'): raise HTTPException(409,'Sorteo en curso')
+        s['unique_winners']=body.unique_winners
         store.save(s)
     return {'ok':True}
 
@@ -119,7 +170,7 @@ async def participants(body:Names):
     async with app.state.lock:
         store = app.state.store; s = dict(store.state)
         if phase(s['draw'],now_ms()) not in ('WAITING','COMPLETED'): raise HTTPException(409,'Sorteo en curso')
-        s['participants'] = [{'id':secrets.token_hex(8),'name':n} for n in names]
+        s['participants'] = assign_participants(s['participants'], names)
         s['draw'] = None
         store.save(s)
     return {'ok':True}
@@ -129,12 +180,16 @@ async def start():
     async with app.state.lock:
         store = app.state.store; s = dict(store.state); t = now_ms()
         if phase(s['draw'],t) not in ('WAITING','COMPLETED'): raise HTTPException(409,'Sorteo en curso')
-        if len(s['participants']) < 2: raise HTTPException(422,'Agrega al menos dos participantes')
-        idx = secrets.randbelow(len(s['participants']))
+        pool = eligible_people(s)
+        if len(pool) < 2:
+            if s.get('unique_winners'): raise HTTPException(422, f'Quedan {len(pool)} en la ruleta. Hacen falta al menos dos, o desactiva un premio por persona.')
+            raise HTTPException(422,'Agrega al menos dos participantes')
+        idx = secrets.randbelow(len(pool))
+        winner = pool[idx]
         d = {'id':secrets.token_hex(8),'spin_at':t+COUNTDOWN_MS,'land_at':t+COUNTDOWN_MS+SPIN_MS,
-             'finish_at':t+COUNTDOWN_MS+SPIN_MS+LAND_MS,'winner_index':idx}
+             'finish_at':t+COUNTDOWN_MS+SPIN_MS+LAND_MS,'winner_index':idx,'pool':[person['id'] for person in pool]}
         s['draw'] = d
-        s['history'] = [*s['history'], {'id':d['id'],'finish_at':d['finish_at'],'winner':s['participants'][idx]}]
+        s['history'] = [*s['history'], {'id':d['id'],'finish_at':d['finish_at'],'winner':winner}]
         store.save(s)
     return {'ok':True,'draw_id':d['id']}
 

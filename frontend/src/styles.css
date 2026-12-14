@@ -18,3 +18,109 @@
 .wheel,.wheel>div,.wheel canvas{background:transparent!important}.wheel-area .halo{width:83%;box-shadow:none!important;background:radial-gradient(ellipse,color-mix(in srgb,var(--accent) 20%,transparent),transparent 71%);filter:blur(18px);opacity:.75}.app-theme{background:radial-gradient(ellipse at 22% 38%,color-mix(in srgb,var(--accent) 25%,transparent),transparent 64%),radial-gradient(ellipse at 88% 5%,#ffffff0c,transparent 55%),var(--stage-background)}.brand{font-size:clamp(21px,3.4vw,35px);letter-spacing:-.6px}.flat-costume{position:absolute;top:-12%;left:35%;font-size:clamp(20px,4vw,38px);transform:rotate(-12deg)}.app-theme[data-theme=christmas]{background:radial-gradient(ellipse at 25% 30%,#2c67464d,transparent 64%),radial-gradient(ellipse at 100% 0,#8b263332,transparent 58%),#10271f}.app-theme[data-theme=halloween]{background:radial-gradient(ellipse at 25% 38%,#a34d2229,transparent 62%),radial-gradient(ellipse at 90% 10%,#7450a63b,transparent 60%),#261526}.app-theme[data-theme=birthday]{background:radial-gradient(ellipse at 20% 35%,#cb529544,transparent 65%),radial-gradient(ellipse at 95% 5%,#418bbb32,transparent 58%),#2d1838}@media(max-width:420px){.brand{font-size:21px}.brand .mascot{width:43px}.brand span{font-size:8px;letter-spacing:3px}.live{font-size:10px}}
 /* CHIHUI v0.2.3: clean event workflow */
 .control .new-event{background:linear-gradient(115deg,#6542a335,#ffffff06);border:1px solid color-mix(in srgb,var(--accent) 60%,transparent);color:#f6eaff;letter-spacing:.15px}.reset-confirm{background:#3e2036;border:1px solid #ef8a9c66;border-radius:13px;padding:12px;display:grid;gap:8px}.reset-confirm h3{font-size:16px;margin:0;color:#ffe3e9}.reset-confirm p{font-size:12px;color:#e7c5d4;line-height:1.45;margin:0}.reset-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.control .reset-actions button{padding:9px 6px;font-size:12px}.control .reset-danger{background:#a53052;color:#fff;border-color:#e27690}.control .new-event:focus-visible,.control .reset-actions button:focus-visible{outline:2px solid #f5cb75;outline-offset:2px}
+
+.confetti-overlay{position:fixed;inset:0;width:100vw;height:100dvh;pointer-events:none;z-index:60}.app-theme .winner-result{border-color:color-mix(in srgb,var(--accent) 70%,#f5cb75);box-shadow:0 0 28px color-mix(in srgb,var(--accent) 45%,transparent),0 0 70px color-mix(in srgb,var(--accent) 22%,transparent),inset 0 0 22px #ffffff12;animation:winner-in .6s cubic-bezier(.2,1.4,.4,1) both,winner-glow 1.6s ease-in-out .6s infinite alternate}@keyframes winner-glow{to{box-shadow:0 0 40px color-mix(in srgb,var(--accent) 65%,transparent),0 0 110px color-mix(in srgb,var(--accent) 32%,transparent),inset 0 0 26px #ffffff1c}}@media(prefers-reduced-motion:reduce){.app-theme .winner-result{animation:none}}
+
+/* CHIHUI v0.3: themed UI, ambient backdrop and garland */
+.app-theme{--accent-2:#ffd27a;--btn:linear-gradient(135deg,#7c4dff,#d6409f);--btn-text:#fff;--btn-border:#ffffff38;--card:#1d1535b8;--card-solid:#1d1535;--card-border:#ad7cff4d;--title:linear-gradient(180deg,#fff 35%,#ffd27a);--result:#ffd27a;--chip:#ffffff10;--glow:#ad7cff;--wire:#3a2a52;--icon-l:'✦';--icon-r:'✦'}
+.app-theme[data-theme=christmas]{--accent-2:#e8323f;--btn:linear-gradient(135deg,#e0303f,#9b1c2c);--btn-text:#fff;--btn-border:#eac36c80;--card:#0d2f22c4;--card-solid:#0f3426;--card-border:#61d0a066;--title:linear-gradient(180deg,#fff 40%,#ffe28a);--result:#ffe28a;--chip:#14402ecc;--glow:#ff3b45;--wire:#173a2b;--icon-l:'❄';--icon-r:'🎄'}
+.app-theme[data-theme=halloween]{--accent-2:#9b4dff;--btn:linear-gradient(135deg,#ff9a2e,#d4570b);--btn-text:#1d1324;--btn-border:#ffb34788;--card:#1a0f22d0;--card-solid:#1c1025;--card-border:#9b4dff70;--title:linear-gradient(180deg,#ffe0b0 15%,#ff8a1f 60%,#b45cff);--result:#ffb347;--chip:#2a1736d0;--glow:#ff8a1f;--wire:#120a18;--icon-l:'🦇';--icon-r:'🎃'}
+.app-theme[data-theme=birthday]{--accent-2:#ffd84a;--btn:linear-gradient(120deg,#ff5fb0,#ffb347 55%,#4ae3ff);--btn-text:#2a1234;--btn-border:#ffffff66;--card:#3b1f4ac4;--card-solid:#3a1d49;--card-border:#ff86c270;--title:linear-gradient(90deg,#ff5fb0,#ffd84a,#4ae3ff,#a77bff,#ff5fb0);--result:#ffe27a;--chip:#4a2560cc;--glow:#ff5fb0;--wire:#f6e7ff;--icon-l:'🎉';--icon-r:'🎂'}
+.ambient{position:fixed;inset:0;width:100vw;height:100dvh;pointer-events:none;z-index:0}
+.app-theme>header{position:relative;z-index:3;border-bottom-color:color-mix(in srgb,var(--accent) 30%,transparent)}
+.app-theme>main,.app-theme>.admin{position:relative;z-index:1}
+.app-theme .brand span{color:var(--result)}
+.app-theme .live{background:var(--chip);border-color:var(--card-border)}
+.app-theme .eyebrow{color:var(--accent);display:flex;justify-content:center;align-items:center;gap:10px}
+.app-theme .eyebrow::before{content:var(--icon-l);font-size:15px;letter-spacing:0}
+.app-theme .eyebrow::after{content:var(--icon-r);font-size:15px;letter-spacing:0}
+.app-theme .show h1{background:var(--title);background-size:200% auto;-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 4px 18px color-mix(in srgb,var(--glow) 45%,transparent))}
+.app-theme[data-theme=birthday] .show h1{animation:title-shift 6s linear infinite}
+@keyframes title-shift{to{background-position:200% center}}
+.app-theme .result{color:var(--result);background:var(--card);border-color:var(--card-border);box-shadow:inset 0 0 26px color-mix(in srgb,var(--glow) 14%,transparent);position:relative}
+.app-theme .stats div{background:var(--card);border-color:var(--card-border);position:relative}
+.app-theme .stats b{color:#fff}
+.app-theme .stats small,.app-theme .foot,.app-theme .participant-directory{color:color-mix(in srgb,var(--accent) 45%,#e8def5)}
+.app-theme .stage-tools button,.app-theme .stage-tools label,.app-theme .reactions button,.app-theme .participant-directory summary{background:var(--chip);border:1px solid var(--btn-border);color:#fff;transition:transform .15s,box-shadow .15s}
+.app-theme .participant-directory summary{display:inline-block;border-radius:999px;padding:6px 14px;margin:0 auto}
+.app-theme .participant-directory{text-align:center}.app-theme .participant-directory ol{text-align:left}
+.app-theme .stage-tools button:hover,.app-theme .reactions button:not(:disabled):hover,.app-theme .participant-directory summary:hover{transform:translateY(-1px);box-shadow:0 4px 16px color-mix(in srgb,var(--glow) 35%,transparent)}
+.app-theme .stage-tools button[aria-pressed=true]{background:var(--btn);color:var(--btn-text);border-color:transparent;font-weight:800}
+.app-theme .stage-tools select{background:var(--card-solid);color:#fff}
+.app-theme .control{background:color-mix(in srgb,var(--card-solid) 92%,#000);border-color:var(--card-border)}
+.app-theme .control button{background:var(--chip);border-color:var(--btn-border)}
+.app-theme .control .primary,.app-theme .control button.primary{background:var(--btn);color:var(--btn-text);border:0;font-weight:800;box-shadow:0 6px 20px color-mix(in srgb,var(--glow) 35%,transparent)}
+.app-theme .control .reset-danger{background:#a53052;color:#fff}
+.app-theme .control input,.app-theme .control textarea,.app-theme .control select{background:color-mix(in srgb,var(--card-solid) 70%,#000);border-color:var(--card-border)}
+.app-theme .control input:focus-visible,.app-theme .control textarea:focus-visible,.app-theme .control select:focus-visible,.app-theme button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app-theme .control a{color:var(--accent)}
+.app-theme[data-theme=christmas] .result{border:3px solid transparent;background:linear-gradient(var(--card-solid),var(--card-solid)) padding-box,repeating-linear-gradient(45deg,#e8323f 0 12px,#fff6f0 12px 24px) border-box}
+.app-theme[data-theme=christmas] .stats div::before,.app-theme[data-theme=christmas] .result::before{content:'';position:absolute;left:8px;right:8px;top:-5px;height:13px;background:radial-gradient(circle at 50% 0,#f4f7ff 5px,transparent 5.5px) 0 3px/16px 10px repeat-x,linear-gradient(#f4f7ff,#f4f7ff) 0 0/100% 5px no-repeat;border-radius:6px;filter:drop-shadow(0 2px 2px #0003)}
+.app-theme[data-theme=halloween] .result{border:2px solid #ff8a1f;box-shadow:0 0 22px #ff8a1f44,inset 0 0 26px #9b4dff33}
+.app-theme[data-theme=halloween] .stats div::after{content:'🕸️';position:absolute;right:6px;top:4px;font-size:20px;opacity:.55}
+.app-theme[data-theme=birthday] .result{border:3px solid transparent;background:linear-gradient(var(--card-solid),var(--card-solid)) padding-box,linear-gradient(90deg,#ff5fb0,#ffd84a,#4ae3ff,#a77bff,#ff5fb0) border-box;background-size:auto,200% 100%;animation:title-shift 5s linear infinite}
+.app-theme[data-theme=birthday] .stats div{background:radial-gradient(#ff5fb055 2px,transparent 2.5px) 0 0/22px 22px,radial-gradient(#4ae3ff55 2px,transparent 2.5px) 11px 11px/22px 22px,var(--card)}
+.app-theme[data-theme=classic] .result{border-color:#ffd27a70}
+.garland{position:absolute;left:0;right:0;top:calc(100% - 2px);height:28px;pointer-events:none;z-index:3}
+.garland svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.garland path{stroke:var(--wire);stroke-width:1.6}
+.garland span{position:absolute;transform:translateX(-50%);margin-top:3px}
+.garland .bulb{width:10px;height:10px;border-radius:50%;background:var(--c);box-shadow:0 0 6px var(--c),0 0 14px var(--c);animation:bulb-twinkle 1.6s ease-in-out infinite alternate;animation-delay:calc(var(--i) * -.37s)}
+.garland .bulb::before{content:'';position:absolute;left:50%;top:-4px;width:6px;height:5px;transform:translateX(-50%);background:#b8862f;border-radius:2px}
+.garland-christmas .bulb{width:9px;height:15px;border-radius:50% 50% 50% 50%/35% 35% 65% 65%}
+.garland-christmas .bulb::before{background:#16402a}
+.garland-halloween .bulb{width:17px;height:13px;border-radius:48%;--c:#ff7a12;background:radial-gradient(circle at 34% 42%,#fff0b0 0 1.7px,transparent 2.3px),radial-gradient(circle at 66% 42%,#fff0b0 0 1.7px,transparent 2.3px),radial-gradient(ellipse 4px 2px at 50% 72%,#fff0b0 90%,transparent),repeating-linear-gradient(90deg,#ff8a1f 0 4px,#e0650a 4px 5px);animation-name:lantern-flicker;animation-duration:.9s}
+.garland-halloween .bulb::before{background:#4f7a2a;width:3px;height:5px;top:-4px}
+.garland-birthday .bulb{width:7px;height:7px;--c:#fff2c2;margin-top:6px}
+.garland-birthday .bulb::before{display:none}
+.garland-birthday .flag{width:15px;height:19px;background:var(--c);clip-path:polygon(0 0,100% 0,50% 100%);transform-origin:50% 0;animation:flag-sway 2.2s ease-in-out infinite alternate;animation-delay:calc(var(--i) * -.29s)}
+@keyframes bulb-twinkle{from{opacity:.45;box-shadow:0 0 2px var(--c)}to{opacity:1;box-shadow:0 0 8px var(--c),0 0 20px var(--c)}}
+@keyframes lantern-flicker{0%{opacity:.75;box-shadow:0 0 6px #ff7a12}40%{opacity:1;box-shadow:0 0 14px #ff9a2e,0 0 26px #ff7a1288}70%{opacity:.85}100%{opacity:1;box-shadow:0 0 10px #ff9a2e}}
+@keyframes flag-sway{from{transform:translateX(-50%) rotate(-7deg)}to{transform:translateX(-50%) rotate(7deg)}}
+@media(prefers-reduced-motion:reduce){.garland span,.app-theme .show h1,.app-theme[data-theme=birthday] .result{animation:none}}
+@media(orientation:landscape) and (max-height:550px){.garland{display:none}}
+/* Amigos Chihuis badge: overhangs the header like a sticker without growing it */
+.brand{gap:clamp(8px,1.2vw,14px)}
+.brand-logo{position:relative;z-index:4;display:block;flex:none;width:clamp(68px,7.4vw,92px);height:auto;aspect-ratio:1;margin:-2px 0 -28px;border-radius:50%;filter:drop-shadow(0 6px 12px #000a) drop-shadow(0 0 12px color-mix(in srgb,var(--glow) 60%,transparent));transform:rotate(-6deg);transition:transform .45s cubic-bezier(.3,1.6,.5,1);animation:logo-in .8s cubic-bezier(.3,1.5,.5,1) backwards}
+.brand:hover .brand-logo{transform:rotate(5deg) scale(1.07)}
+@keyframes logo-in{from{opacity:0;transform:scale(.3) rotate(-50deg)}}
+@media(max-width:600px){.brand-logo{width:58px;margin:-4px 0 -18px}}
+@media(max-width:420px){.brand-logo{width:52px;margin:-2px 0 -16px}}
+@media(orientation:landscape) and (max-height:550px){.brand-logo{width:44px;margin:-2px 0 -6px}}
+@media(prefers-reduced-motion:reduce){.brand-logo{animation:none;transition:none}}
+
+/* Responsive stage, roster and one-prize rule */
+.rule-help{margin:0;font-size:13px;line-height:1.45;color:#c4b7de}
+.control .rule-toggle[aria-pressed=true]{background:var(--btn);color:var(--btn-text);border-color:transparent;font-weight:800}
+.app-theme .rule-help{color:color-mix(in srgb,var(--accent) 42%,#e8def5)}
+.app-theme .participant-directory{margin-top:14px;font-size:14px;text-align:left;min-width:0;color:color-mix(in srgb,var(--accent) 28%,#f4eefe)}
+.app-theme .participant-directory summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:44px;margin:0;padding:10px 14px;border-radius:14px;text-align:left;box-sizing:border-box}
+.app-theme .participant-directory summary::-webkit-details-marker{display:none}
+.roster-counts{font-size:12px;font-variant-numeric:tabular-nums;opacity:.85}
+.app-theme .participant-directory ol{columns:unset;display:grid;grid-template-columns:1fr;gap:6px;max-height:240px;margin:8px 0 0;padding:0;list-style:none;overflow:auto;text-align:left}
+.roster-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;min-width:0;padding:8px 10px;border-radius:12px;background:var(--chip,#ffffff10);border:1px solid var(--card-border,#ffffff18)}
+.roster-name{overflow-wrap:anywhere;line-height:1.3}
+.roster-row.is-won{opacity:.62}
+.roster-pill{flex:none;font-size:11px;font-weight:800;border-radius:999px;padding:3px 8px}
+.roster-pill.is-in{color:#d9ffe8;background:#1f7a4d55}
+.roster-pill.is-won{color:#ffe7a8;background:#f5cb7528}
+.roster-empty{margin:8px 0 0;text-align:center}
+.history-won{display:inline-block;margin-left:8px;font-size:11px;font-weight:800;color:#ffe7a8;background:#f5cb7528;border-radius:999px;padding:2px 7px;vertical-align:1px}
+.stats b,.roster-counts{font-variant-numeric:tabular-nums}
+@media(min-width:768px){.app-theme .participant-directory ol{grid-template-columns:repeat(auto-fill,minmax(180px,1fr));max-height:280px}}
+@media(min-width:701px) and (orientation:portrait){.stage .wheel,.admin .stage .wheel{width:min(100%,72dvh)}}
+@media(min-width:900px){
+  .eyebrow{font-size:13px}
+  .result{font-size:clamp(22px,2.6vw,48px)}
+  .stats b{font-size:clamp(28px,3vw,48px)}
+  .stats small,.foot{font-size:14px}
+  .stage-tools button,.stage-tools label,.reactions button{font-size:14px;min-height:44px;padding:10px 16px}
+}
+@media(min-width:1024px) and (orientation:landscape){
+  .app-theme>main.stage{max-width:1680px}
+  .app-theme>main.stage .wheel{width:min(100%,calc(100dvh - 120px))}
+  .admin .stage{position:sticky;top:12px;align-self:start;margin-top:0;margin-bottom:0;height:calc(100dvh - 108px);max-height:calc(100dvh - 108px);min-height:0;max-width:none;overflow:hidden;align-items:center;grid-template-columns:minmax(0,1.15fr) minmax(220px,.85fr)}
+  .admin .stage .wheel-area,.admin .stage .show{min-width:0;min-height:0}
+  .admin .stage .show{max-height:100%;overflow:auto}
+  .admin .stage .wheel{width:min(100%,calc(100dvh - 150px))}
+}
