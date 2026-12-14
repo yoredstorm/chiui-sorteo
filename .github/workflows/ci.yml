@@ -44,3 +44,27 @@ jobs:
           done
           docker logs chiui-test
           exit 1
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: docker build -t chiui-sorteo:e2e .
+      - run: docker run -d --name chiui-e2e -e CHIUI_ADMIN_PASSWORD=ci-only-test-password -p 127.0.0.1:8000:8000 chiui-sorteo:e2e
+      - run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs chiui-e2e
+          exit 1
+      - working-directory: frontend
+        run: npm install --no-audit --no-fund
+      - working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - working-directory: frontend
+        run: npm run test:e2e
+      - if: failure()
+        run: docker logs chiui-e2e

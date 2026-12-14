@@ -38,8 +38,14 @@ python -m unittest discover -s tests -v
 ```
 CI compila el frontend y ejecuta pruebas del backend. El MVP no está certificado para producción: faltan pruebas en navegador, carga, hardening de autenticación y WebSocket, lockfile y despliegue.
 
+## v0.2.0 — Chiui 3D Experience
+- Tipografía adaptativa por segmento, historial con búsqueda, paginación y CSV.
+- Chihuahua 3D procedural animado (sin archivo GLB), materiales PBR, entorno de iluminación, luces instanciadas y partículas/confeti.
+- Calidad Auto / 3D alto / 3D ligero / 2D, preferencia de movimiento reducido y audio sintetizado opcional.
+- Prueba Playwright con administrador, móvil vertical y pantalla horizontal. Ejecutar npm run test:e2e desde frontend con el servidor Docker de prueba en el puerto 8000 y la clave exclusiva de CI; no ejecutar sobre una sala real.
+
 ## Roadmap
-- Mascota GLB animada, audio, temas y efectos 3D.
+- Mascota GLB artística, temas personalizables y audio avanzado.
 - PostgreSQL, Redis, salas múltiples y auditoría.
 - Excel/CSV, premios, QR, ganadores únicos y OBS.
 - Pruebas de navegador y carga, verificación criptográfica pública.
