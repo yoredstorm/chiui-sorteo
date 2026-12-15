@@ -15,11 +15,28 @@ from pydantic import BaseModel, Field
 
 DATA = Path(os.getenv('CHIUI_DATA', './data'))
 STATIC = Path(os.getenv('CHIUI_STATIC', './frontend/dist'))
-COUNTDOWN_MS, SPIN_MS, LAND_MS = 5000, 6000, 9000
+COUNTDOWN_MS = 5000
+SPIN_MIN_MS, SPIN_MAX_MS = 9000, 15000
+REVEAL_LEAD_MS = 1000
+
+def spin_total():
+    # Two dice: most spins land near the middle, a few run short or long.
+    half = (SPIN_MAX_MS - SPIN_MIN_MS) // 2
+    return SPIN_MIN_MS + secrets.randbelow(half + 1) + secrets.randbelow(half + 1)
+
+def brake_ms(total): return total * 3 // 5
+
+def spin_offsets(total):
+    return total - brake_ms(total) - REVEAL_LEAD_MS, total
 
 def now_ms(): return time.time_ns() // 1_000_000
 
-def initial(): return {'participants': [], 'draw': None, 'history': [], 'revision': 0, 'theme': 'classic', 'event_id': secrets.token_hex(12), 'unique_winners': False}
+def seasonal_theme(month=None):
+    """Seasonal default used only while the event has no explicit admin override."""
+    m = month if month is not None else time.localtime().tm_mon
+    return 'christmas' if m == 12 else 'halloween' if m == 10 else 'classic'
+
+def initial(): return {'participants': [], 'draw': None, 'history': [], 'revision': 0, 'theme': seasonal_theme(), 'theme_auto': True, 'event_id': secrets.token_hex(12), 'unique_winners': False, 'prize': ''}
 
 class Store:
     def __init__(self, path):
@@ -65,19 +82,24 @@ def pool_people(state, draw):
         ordered.append(person)
     return ordered
 
-def assign_participants(existing, names):
+def assign_participants(existing, names, aliases=None):
     used = set()
     chosen = []
-    for name in names:
+    for index, name in enumerate(names):
         match = next((person for person in existing if person['name'] == name and person['id'] not in used), None)
         if match:
             used.add(match['id'])
-            chosen.append({'id': match['id'], 'name': name})
+        # Old clients that only send names keep any previously stored alias.
+        if aliases is None:
+            alias = match.get('alias', '') if match else ''
         else:
-            chosen.append({'id': secrets.token_hex(8), 'name': name})
+            alias = aliases[index].strip() if index < len(aliases) else ''
+        person = {'id': match['id'] if match else secrets.token_hex(8), 'name': name}
+        if alias: person['alias'] = alias
+        chosen.append(person)
     return chosen
 
-def public_state(state, viewers, t):
+def public_state(state, viewers, t, screens=0):
     draw = state['draw']; status = phase(draw,t)
     visible = None
     if draw:
@@ -88,9 +110,13 @@ def public_state(state, viewers, t):
             pool = pool_people(state, draw)
             idx = draw['winner_index']
             if isinstance(idx, int) and 0 <= idx < len(pool): visible['winner'] = pool[idx]
+    auto_theme = bool(state.get('theme_auto', False))
+    saved_theme = state.get('theme', 'classic')
+    saved_valid = saved_theme in ('classic','christmas','halloween','birthday')
+    resolved_theme = seasonal_theme() if auto_theme and saved_valid else (saved_theme if saved_valid else 'classic')
     return {'revision':state['revision'], 'event_id':state.get('event_id','legacy'), 'status':status, 'participants':state['participants'], 'draw':visible,
-            'history':[h for h in state['history'] if h['finish_at'] <= t], 'viewers':viewers, 'server_time':t, 'unique_winners':bool(state.get('unique_winners', False)),
-            'theme':state.get('theme','classic') if state.get('theme') in ('classic','christmas','halloween','birthday') else 'classic'}
+            'history':[h for h in state['history'] if h['finish_at'] <= t], 'viewers':viewers, 'screens':screens, 'server_time':t, 'unique_winners':bool(state.get('unique_winners', False)),
+            'theme':resolved_theme, 'theme_auto':auto_theme, 'prize':state.get('prize','')}
 
 @asynccontextmanager
 async def lifespan(app):
@@ -120,8 +146,37 @@ async def set_theme(body:Theme):
         store=app.state.store; s=dict(store.state)
         if phase(s['draw'],now_ms()) not in ('WAITING','COMPLETED'): raise HTTPException(409,'Sorteo en curso')
         s['theme']=body.theme
+        s['theme_auto']=False
         store.save(s)
     return {'ok':True}
+
+class ThemeAuto(BaseModel):
+    auto: bool
+
+@app.put('/api/admin/theme-auto',dependencies=[Depends(require_admin)])
+async def set_theme_auto(body:ThemeAuto):
+    async with app.state.lock:
+        store=app.state.store; s=dict(store.state)
+        if phase(s['draw'],now_ms()) not in ('WAITING','COMPLETED'): raise HTTPException(409,'Sorteo en curso')
+        if body.auto:
+            s['theme_auto']=True; s['theme']=seasonal_theme()
+        else:
+            if s.get('theme_auto'): s['theme']=seasonal_theme()
+            s['theme_auto']=False
+        store.save(s)
+    return {'ok':True}
+
+class Prize(BaseModel):
+    prize: str = Field(default='', max_length=80)
+
+@app.put('/api/admin/prize',dependencies=[Depends(require_admin)])
+async def set_prize(body:Prize):
+    async with app.state.lock:
+        store=app.state.store; s=dict(store.state)
+        if phase(s['draw'],now_ms()) not in ('WAITING','COMPLETED'): raise HTTPException(409,'Sorteo en curso')
+        s['prize']=' '.join(body.prize.split())
+        store.save(s)
+    return {'ok':True,'prize':s['prize']}
 
 class Rules(BaseModel):
     unique_winners: bool
@@ -149,13 +204,14 @@ async def new_event(body:ResetEvent):
             raise HTTPException(409,'No puedes reiniciar mientras hay un sorteo en curso')
         if s['revision'] != body.expected_revision:
             raise HTTPException(409,'El evento cambió. Revisa los datos y confirma de nuevo')
-        s.update(participants=[],draw=None,history=[],event_id=secrets.token_hex(12))
+        s.update(participants=[],draw=None,history=[],event_id=secrets.token_hex(12),prize='')
         store.save(s)
         app.state.reactions = {'heart':0,'paw':0}
         return {'ok':True,'event_id':s['event_id'],'revision':s['revision']}
 
 class Names(BaseModel):
     names: list[str] = Field(min_length=2,max_length=500)
+    aliases: list[str] | None = None
 
 @app.get('/api/health')
 def health(): return {'ok':True}
@@ -167,10 +223,15 @@ def check(): return {'ok':True}
 async def participants(body:Names):
     names = [n.strip() for n in body.names]
     if any(not n or len(n)>80 for n in names): raise HTTPException(422,'Nombres de 1 a 80 caracteres')
+    aliases = None
+    if body.aliases is not None:
+        if len(body.aliases) != len(names): raise HTTPException(422,'Cada nombre debe tener su alias correspondiente')
+        aliases = [a.strip() for a in body.aliases]
+        if any(len(a)>24 for a in aliases): raise HTTPException(422,'Los alias pueden tener hasta 24 caracteres')
     async with app.state.lock:
         store = app.state.store; s = dict(store.state)
         if phase(s['draw'],now_ms()) not in ('WAITING','COMPLETED'): raise HTTPException(409,'Sorteo en curso')
-        s['participants'] = assign_participants(s['participants'], names)
+        s['participants'] = assign_participants(s['participants'], names, aliases)
         s['draw'] = None
         store.save(s)
     return {'ok':True}
@@ -185,11 +246,13 @@ async def start():
             if s.get('unique_winners'): raise HTTPException(422, f'Quedan {len(pool)} en la ruleta. Hacen falta al menos dos, o desactiva un premio por persona.')
             raise HTTPException(422,'Agrega al menos dos participantes')
         idx = secrets.randbelow(len(pool))
+        land_off, finish_off = spin_offsets(spin_total())
         winner = pool[idx]
-        d = {'id':secrets.token_hex(8),'spin_at':t+COUNTDOWN_MS,'land_at':t+COUNTDOWN_MS+SPIN_MS,
-             'finish_at':t+COUNTDOWN_MS+SPIN_MS+LAND_MS,'winner_index':idx,'motion':'weighted-v1','pool':[person['id'] for person in pool]}
+        d = {'id':secrets.token_hex(8),'spin_at':t+COUNTDOWN_MS,'land_at':t+COUNTDOWN_MS+land_off,
+             'finish_at':t+COUNTDOWN_MS+finish_off,'winner_index':idx,'motion':'weighted-v3','pool':[person['id'] for person in pool],
+             'prize':s.get('prize','')}
         s['draw'] = d
-        s['history'] = [*s['history'], {'id':d['id'],'finish_at':d['finish_at'],'winner':winner}]
+        s['history'] = [*s['history'], {'id':d['id'],'finish_at':d['finish_at'],'winner':winner,'prize':d['prize']}]
         store.save(s)
     return {'ok':True,'draw_id':d['id']}
 
@@ -199,16 +262,19 @@ async def live(ws:WebSocket):
     if not visitor: await ws.close(code=1008); return
     await ws.accept()
     key = secrets.token_hex(12); connections = app.state.connections
-    is_viewer = ws.query_params.get('mode') != 'admin'
-    connections[key] = (visitor,is_viewer)
+    mode = ws.query_params.get('mode')
+    is_viewer = mode != 'admin'
+    is_screen = mode == 'screen'
+    connections[key] = (visitor,is_viewer,is_screen)
     last = time.monotonic(); last_send = 0; previous = None; last_reaction = -100.0
     try:
         while True:
             t = now_ms()
-            viewers = len({v for v,is_public in connections.values() if is_public})
-            state = public_state(app.state.store.state,viewers,t)
+            viewers = len({v for v,is_public,_ in connections.values() if is_public})
+            screens = sum(1 for _,_,is_presentation in connections.values() if is_presentation)
+            state = public_state(app.state.store.state,viewers,t,screens)
             state['reactions'] = dict(app.state.reactions)
-            signature = (state['revision'],state['status'],viewers,*state['reactions'].values())
+            signature = (state['revision'],state['status'],viewers,screens,*state['reactions'].values())
             if signature != previous or time.monotonic()-last_send > 4:
                 await asyncio.wait_for(ws.send_json(state),timeout=5)
                 previous=signature; last_send=time.monotonic()

@@ -2,7 +2,7 @@ import React,{useEffect,useRef} from 'react';
 import {pathBat,pathHeart,pathStar,strokeSnowflake} from './shapes';
 import {themes,type ThemeName} from './themes';
 
-const LIFE=7;
+const LIFE=5.2;
 type Kind='rect'|'dot'|'star'|'heart'|'bat'|'flake'|'pumpkin'|'ribbon';
 type Piece={kind:Kind,x:number,y:number,vx:number,vy:number,k:number,delay:number,w:number,h:number,rot:number,spin:number,flip:number,flipRate:number,sway:number,swayRate:number,phase:number,front:string,back:string};
 

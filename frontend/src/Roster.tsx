@@ -15,16 +15,17 @@ function useWide() {
   return wide;
 }
 
-export function Roster({participants, history, uniqueWinners}: {participants: Person[], history: Entry[], uniqueWinners: boolean}) {
+export function Roster({participants, history, uniqueWinners, collapsed=false}: {participants: Person[], history: Entry[], uniqueWinners: boolean, collapsed?: boolean}) {
   const wide = useWide();
-  const [open, setOpen] = useState(wide);
-  useEffect(() => { if (wide) setOpen(true); }, [wide]);
+  const forceOpen = wide && !collapsed;
+  const [open, setOpen] = useState(forceOpen);
+  useEffect(() => { if (forceOpen) setOpen(true); }, [forceOpen]);
   const won = new Set(history.map(entry => entry.winner.id));
   const wonCount = participants.filter(person => won.has(person.id)).length;
   const inPlay = participants.length - wonCount;
   return (
-    <details className="participant-directory" open={wide || open} onToggle={event => { if (!wide) setOpen(event.currentTarget.open); }}>
-      <summary onClick={event => { if (wide) event.preventDefault(); }}>
+    <details className="participant-directory" open={forceOpen || open} onToggle={event => { if (!forceOpen) setOpen(event.currentTarget.open); }}>
+      <summary onClick={event => { if (forceOpen) event.preventDefault(); }}>
         <span>Participantes ({participants.length})</span>
         {uniqueWinners && <span className="roster-counts">{inPlay} en la ruleta · {wonCount} ya ganaron</span>}
       </summary>

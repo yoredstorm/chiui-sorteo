@@ -83,8 +83,102 @@ function plan(draw,count){
  const distance=Math.max(0,Math.round((CRUISE_PER_MS*span/2-remainder)/TAU))*TAU+remainder;
  return {step,brakeAt,peakAt,span,base,distance,peak:base+distance,final:base+distance-(peak-final),finalOffset};
 }
+// Game-show wheel: a pulled launch of random strength, Coulomb friction,
+// and a peg at every boundary that must bend the flapper to pass. Bending
+// stores energy; most of it is lost, the rest kicks the wheel on after
+// the peg. Near the end the pegs pass one by one, each slower than the
+// last. Nothing before the brake depends on the winner, and the wheel
+// never turns backward.
+const LAUNCH_MS=650, REVEAL_LEAD_MS=1000, PEG_WORK=.3, PEG_LOSS=.55, SAMPLES=4000;
+const smoother=x=>{const p=clamp01(x);return p*p*p*(p*(p*6-15)+10)};
+function launchPlan(draw){
+ const total=draw.finish_at-draw.spin_at,seed=motionSeed(draw.id);
+ const strength=clamp01((total-9000)/6000);
+ const v0=(.95+.4*strength+(((seed>>>9)%11)-5)*.025)*TAU/1000;
+ return {v0,friction:v0/(total-LAUNCH_MS/2)};
+}
+function coast(p,ms){
+ if(ms<=0)return {angle:0,speed:0};
+ if(ms<LAUNCH_MS){const q=ms/LAUNCH_MS;return {angle:p.v0*LAUNCH_MS*(q-(1-(1-q)**4)/4),speed:p.v0*(1-(1-q)**3)};}
+ const s=Math.min(ms-LAUNCH_MS,p.v0/p.friction);
+ return {angle:p.v0*LAUNCH_MS*.75+p.v0*s-p.friction*s*s/2,speed:p.v0-p.friction*s};
+}
+function pegZones(step){const approach=Math.min(.42,.095/step);return {approach,release:approach*.5}}
+// Friction-equivalent work (rad) to reach an angle, including every peg.
+function work(theta,step,zones){
+ const x=theta/step+.5,k=Math.floor(x),f=x-k;
+ let bend=0;
+ if(f>1-zones.approach)bend=PEG_WORK*smoother((f-(1-zones.approach))/zones.approach);
+ else if(f<zones.release)bend=PEG_WORK*(1-PEG_LOSS)*(1-smoother(f/zones.release));
+ return theta+step*(PEG_WORK*PEG_LOSS*k+bend);
+}
+// Closest a stop can follow a peg (in steps) so the kick has died out.
+function clearance(zones){
+ const kick=PEG_WORK*(1-PEG_LOSS);let reach=kick;
+ for(let i=0;i<=64;i++){const s=i/64;reach=Math.max(reach,s*zones.release+kick*(1-smoother(s)))}
+ return Math.max(reach,zones.release);
+}
+function stopOffset(seed,zones){
+ const barely=-.5+clearance(zones)+.015+(seed%7)*.01;
+ const shy=Math.max(barely+.05,.5-zones.approach-.03-((seed>>>4)%6)*.015);
+ const mode=(seed>>>12)%10;
+ if(mode<4)return barely;
+ if(mode<7)return shy;
+ return barely+(shy-barely)*(.3+((seed>>>16)%5)*.1);
+}
+function coastTable(start,final,speedIn,step,zones){
+ const span=work(final,step,zones)-work(start,step,zones);
+ const mu=speedIn*speedIn/2/span,end=work(final,step,zones),top=Math.sqrt(final-start);
+ const u=new Float64Array(SAMPLES+1),f=new Float64Array(SAMPLES+1),tau=new Float64Array(SAMPLES+1);
+ // θ = final - u²; dt/du stays finite at the stop.
+ for(let j=0;j<=SAMPLES;j++){
+  const uj=top*j/SAMPLES;u[j]=uj;
+  f[j]=j===0?2/Math.sqrt(2*mu):2*uj/Math.sqrt(2*mu*Math.max(1e-18,end-work(final-uj*uj,step,zones)));
+  if(j)tau[j]=tau[j-1]+(f[j]+f[j-1])*(uj-u[j-1])/2;
+ }
+ return {u,f,tau,duration:tau[SAMPLES],final};
+}
+function tableAngle(table,t){
+ const {u,f,tau,duration,final}=table,left=duration-t;
+ if(left<=0)return final;
+ let lo=0,hi=SAMPLES;
+ while(hi-lo>1){const mid=(lo+hi)>>1;if(tau[mid]<left)lo=mid;else hi=mid;}
+ const h=tau[hi]-tau[lo],s=h>0?(left-tau[lo])/h:0,s2=s*s,s3=s2*s;
+ const uu=(2*s3-3*s2+1)*u[lo]+(s3-2*s2+s)*h/f[lo]+(-2*s3+3*s2)*u[hi]+(s3-s2)*h/f[hi];
+ return final-Math.min(u[SAMPLES],Math.max(0,uu))**2;
+}
+const brakeCache=new Map();
+function brakePlan(draw,count,launch,lead){
+ const key=[draw.id,count,draw.winner_index,draw.spin_at,draw.land_at,draw.finish_at].join('|');
+ const hit=brakeCache.get(key);if(hit)return hit;
+ const step=TAU/count,zones=pegZones(step),seed=motionSeed(draw.id);
+ const {angle:start,speed}=coast(launch,lead),brakeSpan=draw.finish_at-draw.spin_at-lead;
+ const target=draw.winner_index*step+stopOffset(seed,zones)*step;
+ const ideal=start+speed*brakeSpan/2,first=Math.ceil((start+Math.max(1.2*step,.35*TAU)-target)/TAU);
+ const near=Math.max(first,Math.round((ideal-target)/TAU));
+ let best=null;
+ for(const n of new Set([Math.max(first,near-1),near,near+1])){
+  const table=coastTable(start,target+n*TAU,speed,step,zones);
+  const miss=Math.abs(Math.log(table.duration/brakeSpan));
+  if(!best||miss<best.miss)best={table,miss};
+ }
+ // Linear time warp keeps the incoming speed and stops exactly at finish_at.
+ const plan={table:best.table,brakeSpan,warp:2*(best.table.duration/brakeSpan-1)};
+ if(brakeCache.size>16)brakeCache.clear();
+ brakeCache.set(key,plan);
+ return plan;
+}
+function showAngleAt(draw,count,time){
+ const ms=time-draw.spin_at,lead=draw.land_at+REVEAL_LEAD_MS-draw.spin_at,launch=launchPlan(draw);
+ if(ms<=lead||draw.winner_index==null)return coast(launch,ms).angle;
+ const plan=brakePlan(draw,count,launch,lead);
+ if(time>=draw.finish_at)return plan.table.final;
+ const t=ms-lead;
+ return tableAngle(plan.table,t+plan.warp*t*t/(2*plan.brakeSpan));
+}
 export function angleAt(draw,count,time){
  if(!draw||!count||time<draw.spin_at)return 0;
+ if((draw.motion==='weighted-v3'||draw.motion==='weighted-v2')&&draw.finish_at-draw.land_at>REVEAL_LEAD_MS+2000)return showAngleAt(draw,count,time);
  if(draw.motion!=='weighted-v1'||draw.finish_at-draw.land_at<4000)return legacyAngleAt(draw,count,time);
  const elapsed=time-draw.spin_at;
  if(time<=draw.land_at+1000||draw.winner_index==null)return runUp(elapsed);

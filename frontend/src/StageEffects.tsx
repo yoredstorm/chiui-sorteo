@@ -9,7 +9,7 @@ import {SeasonalScene} from './SeasonalScene';
 import {themes,type ThemeName} from './themes';
 
 type Draw={id:string,spin_at:number,land_at:number,finish_at:number};
-type Props={draw:Draw|null,clock:React.RefObject<number>,reduced:boolean,quality:'low'|'high',theme:ThemeName};
+type Props={draw:Draw|null,clock:React.RefObject<number>,reduced:boolean,quality:'low'|'high',theme:ThemeName,clean?:boolean,celebrationDelay?:number};
 const TAU=Math.PI*2;
 
 function StudioEnvironment(){
@@ -62,6 +62,7 @@ function LightRig({draw,clock,reduced,quality,theme}:Props){
 
 export function StageEffects(props:Props){
  const metal=themes[props.theme].metal;
+ const confettiDraw=props.draw?{...props.draw,finish_at:props.draw.finish_at+(props.celebrationDelay??0)}:null;
  return <>
   <CameraMotion draw={props.draw} clock={props.clock} reduced={props.reduced}/>
   <LightRig {...props}/>
@@ -78,8 +79,8 @@ export function StageEffects(props:Props){
    <torusGeometry args={[2.73,.023,8,96]}/>
    <meshBasicMaterial color={themes[props.theme].accent} transparent opacity={.55}/>
   </mesh>
-  <Confetti3D {...props}/>
-  <SeasonalScene theme={props.theme} reduced={props.reduced} quality={props.quality} clock={props.clock}/>
+  {props.clean?null:<Confetti3D {...props} draw={confettiDraw}/>}
+  {props.clean?null:<SeasonalScene theme={props.theme} reduced={props.reduced} quality={props.quality} clock={props.clock}/>}
   <PrizeTrophy {...props}/>
  </>;
 }
