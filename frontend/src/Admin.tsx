@@ -443,7 +443,7 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
     <section className="panel participants-panel">
      <div className="panel-head"><span className="step-number">1</span><div><h3>Participantes</h3><p>Uno por línea. Opcional: <code>Nombre oficial | Alias para la rueda</code>.</p></div></div>
      <label className="field-label" htmlFor="participants-input">Participantes (uno por línea)</label>
-     <textarea id="participants-input" rows={8} value={names} onChange={event=>{setNames(event.target.value);setParticipantNote('');}} disabled={locked} placeholder={'Kira\nMaría Fernanda Pimentel | María P.\nLuis'} aria-describedby="participants-help" spellCheck={false}/>
+     <textarea id="participants-input" rows={8} value={names} onChange={event=>{setNames(event.target.value);setParticipantNote('');}} disabled={locked} placeholder={'Gizmito\nPerlita\nKira'} aria-describedby="participants-help" spellCheck={false}/>
      <p id="participants-help" className="field-help">El nombre oficial se usa en el resultado, historial y tarjeta. El alias solo cambia la etiqueta de la rueda (máximo 24 caracteres).</p>
      <div className="draft-meta">
       <span><b>{draft.people.length}</b> participantes</span>
