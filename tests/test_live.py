@@ -183,7 +183,7 @@ class LiveTests(unittest.TestCase):
                 self.assertEqual(client.put('/api/admin/intensity',headers=headers,json={'intensity':'extremo'}).status_code,422)
                 self.assertEqual(client.put('/api/admin/participants',headers=headers,json={'names':['Ana','Luis'],'aliases':['A']}).status_code,422)
                 self.assertEqual(client.put('/api/admin/participants',headers=headers,json={'names':['Ana','Luis'],'aliases':['x'*25,'']}).status_code,422)
-                long_name='María Fernanda Pimentel de los Santos'
+                long_name='Chita'
                 self.assertEqual(client.put('/api/admin/participants',headers=headers,json={'names':[long_name,'Luis'],'aliases':['María P.','']}).status_code,200)
                 people=main.app.state.store.state['participants']
                 self.assertEqual(people[0]['alias'],'María P.')

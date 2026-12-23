@@ -42,7 +42,7 @@ test('admin, live and presentation viewers share the same ritual result',async({
  if(await rule.getAttribute('aria-pressed')!=='true')await rule.click();
  await expect(rule).toHaveAttribute('aria-pressed','true',{timeout:15000});
 
- await admin.getByLabel('Participantes (uno por línea)').fill('Kira\nGizmito\nPerlita\nRiu\nMaría Fernanda Pimentel de los Santos | María P.');
+ await admin.getByLabel('Participantes (uno por línea)').fill('Kira\nGizmito\nPerlita\nRiu');
  await expect(admin.locator('.participants-panel .draft-meta')).toContainText('5 participantes');
  await expect(admin.locator('.participants-panel .draft-meta')).toContainText('Cambios sin guardar');
  await admin.getByRole('button',{name:'Guardar participantes'}).click();

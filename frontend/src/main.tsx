@@ -90,7 +90,7 @@ function HostApp(){
 const PRACTICE_PRIZE='Bicicleta de práctica';
 const REHEARSAL_PEOPLE:Person[]=[
  {id:'r1',name:'Kira'},{id:'r2',name:'Gizmito'},{id:'r3',name:'Perlita'},{id:'r4',name:'Riu'},
- {id:'r5',name:'María Fernanda Pimentel de los Santos',alias:'María P.'},{id:'r6',name:'Joaquín'},{id:'r7',name:'Sofía'}
+ {id:'r5',name:'Riu',alias:'Riu.'},{id:'r6',name:'Joaquín'},{id:'r7',name:'Sofía'}
 ];
 
 function RehearsalScreen({clean}:{clean:boolean}){
