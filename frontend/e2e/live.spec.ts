@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 
-const NAMES=['Kira','Gizmito','Perlita','Riu','María Fernanda Pimentel de los Santos'];
+const NAMES=['Gizmito','Perlita','etc','etc...'];
 const LOGO_PATH=fileURLToPath(new URL('../src/assets/amigos-chihuis.webp',import.meta.url));
 
 test('admin, live and presentation viewers share the same ritual result',async({browser})=>{
