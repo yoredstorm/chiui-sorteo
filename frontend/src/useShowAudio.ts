@@ -3,6 +3,7 @@ import type {RefObject} from 'react';
 import {angleAt,wheelTickIndex} from './wheel-layout.mjs';
 import {useSoundPreference,setSoundPreference} from './sound-preference';
 import type {ThemeName} from './themes';
+import type {Intensity} from './types';
 
 type Draw={id:string,spin_at:number,land_at:number,finish_at:number,winner_index?:number,motion?:string};
 type Note={f:number,at:number,d:number,v?:number,type?:OscillatorType,to?:number};
@@ -26,11 +27,13 @@ const VICTORY:Record<ThemeName,Note[]>={
  birthday:[{f:392,at:0,d:.16,v:.065,type:'triangle'},{f:392,at:.16,d:.15,v:.06,type:'triangle'},{f:440,at:.32,d:.17,v:.06,type:'triangle'},{f:392,at:.5,d:.2,v:.06,type:'triangle'},{f:523.25,at:.72,d:.22,v:.065,type:'triangle'},{f:493.88,at:.96,d:.65,v:.06,type:'triangle'},{f:783.99,at:1.15,d:.8,v:.03,type:'sine'}]
 };
 
-export function useShowAudio(status:string,remaining:number,draw:Draw|null,count:number,clock:RefObject<number>,theme:ThemeName,allow=true){
+const SCALES:Record<ThemeName,number[]>={classic:[261.63,329.63,392,523.25],christmas:[329.63,392,493.88,659.25],halloween:[220,261.63,311.13,415.3],birthday:[392,440,523.25,659.25]};
+export function useShowAudio(status:string,remaining:number,draw:Draw|null,count:number,clock:RefObject<number>,theme:ThemeName,allow=true,intensity:Intensity='show',hush=false){
  const enabled=useSoundPreference();
  const ctx=useRef<AudioContext|null>(null);
  const [running,setRunning]=useState(false);
  const previous=useRef('');
+ const lastPulse=useRef(0);
  const live=useRef({draw,count,clock});live.current={draw,count,clock};
 
  function ensureContext(){
@@ -69,14 +72,16 @@ export function useShowAudio(status:string,remaining:number,draw:Draw|null,count
    const t=start+note.at,osc=context.createOscillator(),gain=context.createGain();
    osc.type=note.type??'sine';osc.frequency.setValueAtTime(note.f,t);
    if(note.to)osc.frequency.exponentialRampToValueAtTime(note.to,t+note.d);
+   const volume=Math.min(.095,(note.v??.05)*(intensity==='gala'?1.18:intensity==='intimate'?.78:1));
    gain.gain.setValueAtTime(.0001,t);
-   gain.gain.exponentialRampToValueAtTime(note.v??.05,t+.018);
+   gain.gain.exponentialRampToValueAtTime(volume,t+.018);
    gain.gain.exponentialRampToValueAtTime(.0001,t+note.d);
    osc.connect(gain);gain.connect(context.destination);osc.start(t);osc.stop(t+note.d+.03);
   }
  }
  useEffect(()=>{
   if(!allow||!enabled||!ctx.current||ctx.current.state!=='running')return;
+  if(hush){previous.current='HUSH';return;}
   const key=status==='COUNTDOWN'?`COUNTDOWN:${remaining}`:status;
   if(key===previous.current)return;previous.current=key;
   const context=ctx.current;
@@ -87,14 +92,29 @@ export function useShowAudio(status:string,remaining:number,draw:Draw|null,count
   ]);
   else if(status==='SPINNING')tones(context,START[theme]);
   else if(status==='REVEALING')tones(context,REVEAL[theme]);
-  else if(status==='COMPLETED')tones(context,VICTORY[theme]);
- },[allow,enabled,status,remaining,theme,running]);
+  else if(status==='COMPLETED'){
+   tones(context,VICTORY[theme]);
+   if(intensity==='gala')tones(context,[{f:1318.5,at:.95,d:.8,v:.035,type:'sine'},{f:1568,at:1.08,d:.75,v:.03,type:'sine'},{f:2093,at:1.2,d:.8,v:.022,type:'sine'}]);
+  }
+ },[allow,enabled,status,remaining,theme,running,intensity,hush]);
  // Mechanical ticks follow actual crossed pegs, even during reverse motion.
  useEffect(()=>{
   if(!allow||!enabled)return;
   let frame=0,lastId='',lastTooth=0,lastTime=0,lastSound=0;
   function tick(){
    const {draw,count,clock}=live.current,context=ctx.current,t=Date.now()+clock.current;
+   if(hush){lastPulse.current=0;frame=requestAnimationFrame(tick);return;}
+   if(draw&&context?.state==='running'&&t>=draw.spin_at&&t<draw.finish_at){
+    // Generative bed: a soft pulse follows the wheel and tightens during the reveal.
+    const reveal=t>=draw.land_at;
+    const gap=reveal?(intensity==='gala'?240:intensity==='intimate'?440:330):(intensity==='gala'?300:intensity==='intimate'?560:410);
+    if(t-lastPulse.current>=gap){
+     lastPulse.current=t;
+     const scale=SCALES[theme],note=scale[Math.floor(t/gap)%scale.length];
+     const v=(reveal?.022:.016)*(intensity==='gala'?1.35:intensity==='intimate'?.65:1);
+     tones(context,[{f:note,at:0,d:reveal?.26:.16,v,type:'sine'},{f:note*2,at:0,d:reveal?.14:.1,v:v*.32,type:'sine'}]);
+    }
+   }else lastPulse.current=0;
    if(draw&&count>=2&&t>=draw.spin_at&&t<draw.finish_at&&context?.state==='running'){
     const tooth=wheelTickIndex(angleAt(draw,count,t),count);
     if(lastId===draw.id&&t>=lastTime&&t-lastTime<180&&tooth!==lastTooth&&t-lastSound>=48){
@@ -108,7 +128,7 @@ export function useShowAudio(status:string,remaining:number,draw:Draw|null,count
    frame=requestAnimationFrame(tick);
   }
   frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame);
- },[allow,enabled]);
+ },[allow,enabled,intensity,theme,hush]);
  useEffect(()=>()=>{void ctx.current?.close()},[]);
  return {enabled,toggle};
 }

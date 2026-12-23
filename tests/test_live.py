@@ -178,6 +178,9 @@ class LiveTests(unittest.TestCase):
                 self.assertEqual(client.put('/api/admin/prize',headers=headers,json={'prize':'x'*81}).status_code,422)
                 self.assertEqual(client.put('/api/admin/prize',headers=headers,json={'prize':'  Bicicleta   roja  '}).status_code,200)
                 self.assertEqual(main.app.state.store.state['prize'],'Bicicleta roja')
+                self.assertEqual(client.put('/api/admin/intensity',json={'intensity':'gala'}).status_code,401)
+                self.assertEqual(client.put('/api/admin/intensity',headers=headers,json={'intensity':'gala'}).status_code,200)
+                self.assertEqual(client.put('/api/admin/intensity',headers=headers,json={'intensity':'extremo'}).status_code,422)
                 self.assertEqual(client.put('/api/admin/participants',headers=headers,json={'names':['Ana','Luis'],'aliases':['A']}).status_code,422)
                 self.assertEqual(client.put('/api/admin/participants',headers=headers,json={'names':['Ana','Luis'],'aliases':['x'*25,'']}).status_code,422)
                 long_name='María Fernanda Pimentel de los Santos'
@@ -195,10 +198,14 @@ class LiveTests(unittest.TestCase):
                         self.assertEqual(client.post('/api/admin/start',headers=headers).status_code,200)
                         draw=main.app.state.store.state['draw']
                         self.assertEqual(draw['prize'],'Bicicleta roja')
+                        self.assertEqual(draw['intensity'],'gala')
                         self.assertEqual(draw['winner_index'],0)
+                        self.assertEqual(main.app.state.store.state['history'][0]['intensity'],'gala')
                         self.assertEqual(main.app.state.store.state['history'][0]['prize'],'Bicicleta roja')
                         self.assertEqual(client.put('/api/admin/prize',headers=headers,json={'prize':'Otra'}).status_code,409)
                         self.assertEqual(client.put('/api/admin/theme-auto',headers=headers,json={'auto':False}).status_code,409)
+                        self.assertEqual(client.put('/api/admin/intensity',headers=headers,json={'intensity':'gala'}).status_code,409)
+                        self.assertEqual(client.put('/api/admin/intensity',headers=headers,json={'intensity':'extremo'}).status_code,422)
                     with patch.object(main,'now_ms',return_value=draw['finish_at']+1):
                         final=main.public_state(main.app.state.store.state,0,draw['finish_at']+1)
                         self.assertEqual(final['draw']['winner']['alias'],'María P.')
@@ -247,5 +254,134 @@ class LiveTests(unittest.TestCase):
                             with client.websocket_connect('/ws/live?visitor=screen-2&mode=screen') as screen2:
                                 state2=screen2.receive_json()
                                 self.assertEqual((state2['viewers'],state2['screens']),(3,2))
+                            with client.websocket_connect('/ws/live?visitor=host-1&mode=host') as host_ws:
+                                host_state=host_ws.receive_json()
+                                self.assertEqual((host_state['viewers'],host_state['screens']),(2,1))
+
+    def test_branding_validation_and_persistence(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(main,'DATA',Path(tmp)), patch.dict(os.environ,{'CHIUI_ADMIN_PASSWORD':'test-only-password-123'}):
+            headers={'Authorization':'Bearer test-only-password-123'}
+            with TestClient(main.app) as client:
+                self.assertEqual(client.put('/api/admin/branding',headers=headers,json={'title':'Gala'}).status_code,200)
+                self.assertEqual(client.put('/api/admin/branding',headers=headers,json={'accent':'red'}).status_code,422)
+                self.assertEqual(client.put('/api/admin/branding',headers=headers,json={'logo':'data:image/svg+xml;base64,AAAA'}).status_code,422)
+                self.assertEqual(client.put('/api/admin/branding',headers=headers,json={'sponsors':[{'name':'A'}]*4}).status_code,422)
+                ok=client.put('/api/admin/branding',headers=headers,json={'title':'  Gala   CHIHUI  ','subtitle':'Premios 2026','accent':'#AABBCC','logo':'data:image/png;base64,AAAA','sponsors':[{'name':'Acme','logo':''},{'name':'','logo':'data:image/webp;base64,BBBB'}]})
+                self.assertEqual(ok.status_code,200)
+                s=main.app.state.store.state
+                self.assertEqual(s['branding']['title'],'Gala CHIHUI'); self.assertEqual(s['branding']['accent'],'#aabbcc')
+                self.assertEqual(s['branding']['sponsors'],[{'name':'Acme','logo':None},{'name':'','logo':'data:image/webp;base64,BBBB'}])
+                self.assertEqual(main.public_state(s,0,main.now_ms())['branding']['subtitle'],'Premios 2026')
+                self.assertEqual(client.put('/api/admin/participants',headers=headers,json={'names':['Ana','Luis']}).status_code,200)
+                self.assertEqual(client.post('/api/admin/start',headers=headers).status_code,200)
+                self.assertEqual(client.put('/api/admin/branding',headers=headers,json={'title':'Otra'}).status_code,409)
+                draw=main.app.state.store.state['draw']
+                with patch.object(main,'now_ms',return_value=draw['finish_at']+1):
+                    reset=client.post('/api/admin/new-event',headers=headers,json={'confirm':True,'expected_revision':main.app.state.store.state['revision']})
+                    self.assertEqual(reset.status_code,200)
+                    self.assertEqual(main.app.state.store.state['branding']['title'],'Gala CHIHUI')
+                    self.assertEqual(main.app.state.store.state['branding']['sponsors'][0]['name'],'Acme')
+
+    def test_prediction_votes_replay_and_verdict(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(main,'DATA',Path(tmp)), patch.dict(os.environ,{'CHIUI_ADMIN_PASSWORD':'test-only-password-123'}):
+            headers={'Authorization':'Bearer test-only-password-123'}
+            with TestClient(main.app) as client:
+                self.assertEqual(client.put('/api/admin/participants',headers=headers,json={'names':['Ana','Luis']}).status_code,200)
+                ids=[p['id'] for p in main.app.state.store.state['participants']]
+                clock=1_000_000
+                with patch.object(main,'now_ms',side_effect=lambda: clock):
+                    self.assertEqual(client.post('/api/admin/replay',headers=headers).status_code,409)
+                    with client.websocket_connect('/ws/live?visitor=v1&mode=viewer') as ws:
+                        first=ws.receive_json()
+                        self.assertTrue(first['prediction']['open']); self.assertEqual(first['prediction']['round'],1); self.assertEqual(first['prediction']['total'],0)
+                        ws.send_text('predict:'+ids[1])
+                        voted=ws.receive_json()
+                        self.assertEqual(voted['prediction']['my_vote'],ids[1])
+                        self.assertEqual(voted['prediction']['top'],[{'id':ids[1],'name':'Luis','votes':1}]); self.assertEqual(voted['prediction']['total'],1)
+                        def pick(n):
+                            if n==2: return 1
+                            return 0
+                        with patch.object(main.secrets,'randbelow',side_effect=pick):
+                            self.assertEqual(client.post('/api/admin/start',headers=headers).status_code,200)
+                        active=ws.receive_json()
+                        self.assertFalse(active['prediction']['open']); self.assertEqual(active['prediction']['my_vote'],None)
+                        self.assertEqual(active['prediction']['top'][0]['name'],'Luis')
+                        draw=main.app.state.store.state['draw']
+                        self.assertEqual(client.post('/api/admin/replay',headers=headers).status_code,409)
+                        clock=draw['finish_at']+1
+                        final=ws.receive_json()
+                        self.assertEqual(final['status'],'COMPLETED')
+                        self.assertTrue(final['prediction']['open']); self.assertEqual(final['prediction']['total'],0)
+                        verdict=final['prediction']['result']
+                        self.assertEqual(verdict['round'],1); self.assertEqual(verdict['total'],1); self.assertTrue(verdict['matched']); self.assertEqual(verdict['top_name'],'Luis')
+                        self.assertEqual(final['replay'],None)
+                        self.assertEqual(client.post('/api/admin/replay',headers=headers).status_code,200)
+                        replayed=ws.receive_json()
+                        self.assertIsNotNone(replayed['replay']); self.assertEqual(replayed['status'],'COMPLETED')
+                        self.assertEqual(client.post('/api/admin/replay').status_code,401)
+
+    def test_prediction_summary_limits_top_three_and_sorts_ties(self):
+        people=[{'id':'a','name':'Ana'},{'id':'b','name':'Bea'},{'id':'c','name':'Ceci'},{'id':'d','name':'Dani'},{'id':'e','name':'Eli'}]
+        top,total=main.summarize_predictions({'v1':'b','v2':'a','v3':'c','v4':'a','v5':'d','v6':'d'},people)
+        self.assertEqual(total,6)
+        self.assertEqual([(row['name'],row['votes']) for row in top],[('Ana',2),('Dani',2),('Bea',1)])
+        pending=main.prediction_state({'participants':people,'draw':None,'history':[],'unique_winners':False},1000,'v1',{'pending':{'v1':'b'},'locked':None,'rev':0})
+        self.assertTrue(pending['open']); self.assertEqual(pending['my_vote'],'b'); self.assertEqual(pending['round'],1); self.assertEqual(pending['total'],1)
+
+    def test_crowd_mosaic_tiles_are_anonymous_and_mark_the_viewer(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(main,'DATA',Path(tmp)), patch.dict(os.environ,{'CHIUI_ADMIN_PASSWORD':'test-only-password-123'}):
+            with TestClient(main.app) as client:
+                with client.websocket_connect('/ws/live?visitor=phone-a&mode=viewer') as phone_a:
+                    first=phone_a.receive_json()
+                    crowd=first['crowd']
+                    self.assertEqual(crowd['total'],1)
+                    self.assertEqual(len(crowd['tiles']),1)
+                    self.assertEqual(crowd['you'],crowd['tiles'][0]['k'])
+                    self.assertNotIn('phone-a',str(crowd))
+                    self.assertNotIn('visitor',crowd['tiles'][0])
+                    with client.websocket_connect('/ws/live?visitor=screen-1&mode=screen') as screen:
+                        screen_state=screen.receive_json()
+                        self.assertEqual(screen_state['crowd']['total'],1)
+                        self.assertIsNone(screen_state['crowd']['you'])
+                        self.assertNotIn('screen-1',str(screen_state['crowd']))
+                    with client.websocket_connect('/ws/live?visitor=phone-b&mode=viewer') as phone_b:
+                        other=phone_b.receive_json()
+                        self.assertEqual(other['crowd']['total'],2)
+                        self.assertEqual(len(other['crowd']['tiles']),2)
+                        self.assertEqual(other['crowd']['you'],next(tile['k'] for tile in other['crowd']['tiles'] if tile['k']==other['crowd']['you']))
+                        self.assertNotEqual(other['crowd']['you'],crowd['you'])
+                        self.assertNotIn('phone-b',str(other['crowd']))
+                        keys=[tile['k'] for tile in other['crowd']['tiles']]
+                        self.assertEqual(keys,sorted(keys))
+
+    def test_cors_allows_only_configured_frontend_origins(self):
+        import importlib
+        with tempfile.TemporaryDirectory() as tmp:
+            env={
+                'CHIUI_ADMIN_PASSWORD':'test-only-password-123',
+                'CHIUI_CORS_ORIGINS':'https://chiui.example.vercel.app, https://preview.example.app/',
+                'CHIUI_DATA':tmp,
+            }
+            try:
+                with patch.dict(os.environ, env):
+                    module=importlib.reload(main)
+                    self.assertEqual(module.cors_origins(),['https://chiui.example.vercel.app','https://preview.example.app'])
+                    with TestClient(module.app) as client:
+                        allowed=client.options('/api/admin/check',headers={
+                            'Origin':'https://chiui.example.vercel.app',
+                            'Access-Control-Request-Method':'GET',
+                            'Access-Control-Request-Headers':'authorization',
+                        })
+                        self.assertEqual(allowed.status_code,200)
+                        self.assertEqual(allowed.headers.get('access-control-allow-origin'),'https://chiui.example.vercel.app')
+                        denied=client.options('/api/admin/check',headers={
+                            'Origin':'https://evil.example',
+                            'Access-Control-Request-Method':'GET',
+                            'Access-Control-Request-Headers':'authorization',
+                        })
+                        self.assertEqual(denied.status_code,400)
+                        self.assertIsNone(denied.headers.get('access-control-allow-origin'))
+            finally:
+                importlib.reload(main)
 
 if __name__=='__main__': unittest.main()

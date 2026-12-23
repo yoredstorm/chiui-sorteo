@@ -31,6 +31,28 @@ npm install
 npm run dev
 ```
 
+## Despliegue: frontend en Vercel + backend separado
+
+El backend es un proceso único con estado (memoria + SQLite + WebSocket): no va como función serverless. El frontend estático va a Vercel y el backend Docker se publica en un host con una sola instancia, volumen persistente y HTTPS/WSS (Render, Railway, Fly.io o VPS con proxy TLS).
+
+### Backend (contenedor)
+1. Desplegar el `Dockerfile` del repo como un único servicio/instancia. No escalar horizontalmente ni usar más de un worker (`--workers 1` en la imagen).
+2. Montar un volumen persistente en `/app/data` y verificar que el usuario `chiui` puede escribir ahí (`chiui.sqlite3` debe sobrevivir reinicios).
+3. Variables:
+   - `CHIUI_ADMIN_PASSWORD` (obligatoria, ≥12 caracteres).
+   - `CHIUI_CORS_ORIGINS` = orígenes del frontend separados por coma, por ejemplo `https://chiui.vercel.app` (agregar dominio propio y previews si se usan).
+   - `PORT` opcional; por defecto `8000`.
+   - `CHIUI_DATA` y `CHIUI_STATIC` conservan sus valores/rutas actuales.
+4. Health check: `GET /api/health`. Exponer solo HTTPS/WSS; el navegador usa `wss://` al backend. `GET /docs` sigue disponible en la URL del backend.
+
+### Frontend (Vercel)
+1. Importar el repo en Vercel con **Root Directory** = `frontend` (Framework Preset: Vite). `frontend/vercel.json` ya define el fallback SPA.
+2. Configurar la variable de build `VITE_API_URL` = URL HTTPS del backend, solo origen (ej. `https://chiui-api.onrender.com`), en Production y Preview si corresponde.
+3. Desplegar. `/`, `/live`, `/screen`, `/admin`, `/presentador` y assets salen de Vercel; el navegador llama por REST (CORS) y WebSocket directo al backend.
+4. Si cambia la URL del backend, actualizar `VITE_API_URL` y redeployar el frontend.
+
+Para desarrollo local con backend separado (opcional): crear `frontend/.env.local` con `VITE_API_URL=http://127.0.0.1:8000`; sin la variable, `npm run dev` usa el proxy de Vite y todo queda same-origin.
+
 ## Pruebas
 ```sh
 pip install httpx
@@ -87,4 +109,22 @@ Los nuevos sorteos usan `weighted-v3`, inspirado en las ruedas de concurso de te
 - **Sonido con identidad:** motivos breves distintos al girar, revelar y celebrar según la temática, tic de cuenta atrás más marcado y preferencia de sonido recordada en `localStorage`. La pantalla de presentación real no reproduce audio.
 - **QR:** se genera localmente con `qrcode-generator` (MIT), sin enviar URLs a terceros.
 - **Acabado visual:** tipografía propia auto-hospedada (Bricolage Grotesque y Manrope, licencias SIL OFL en `frontend/src/assets/fonts/`), set de iconos SVG propio, tarjetas de espera y métricas unificadas con la placa del ganador, foco teatral sobre la rueda durante el revelado, barrido de brillo en el nombre y emblema de espera en la rueda vacía. Las tarjetas para compartir usan las mismas fuentes con las fuentes del sistema como respaldo.
+
+## v0.4.0 — Experiencia de show
+- **Intensidad de gala por ronda:** `Íntimo`, `Show` o `Gran final` (`PUT /api/admin/intensity`). Ajusta luces, cámara, densidad de confeti y volumen/duracion de motivos musicales. No influye en la selección del ganador.
+- **Cámara cinematográfica:** parallax suave con el puntero, dolly por fase y acercamiento al sector ganador durante el revelado; se desactiva con movimiento reducido.
+- **Modo atracción en `/screen`:** tras 25 s en espera (configurable con `?atraccion=segundos`), la pantalla muestra una portada con QR grande, premio, pasos y explicación; sale automáticamente al iniciar la ronda.
+- **Modo hinchada:** en `/live`, una tarjeta de invitación y un botón flotante (en fases activas) explican primero cómo funciona con una mini vista previa. Al activarlo, el móvil muestra **la media rueda real como un arco superior sutil**: los nombres viajan por la curva con la misma física (`angleAt`/`sectorAt`) que el escenario, mientras un nombre gigante al centro cambia con el sector bajo el puntero, se desenfoca a alta velocidad y frena hasta quedar en el ganador. Incluye barra `MODO HINCHADA · SINCRONIZADO`, indicaciones por fase, réplica de la tómbola en dos actos para listas grandes, aura de color contenida, vibración opcional, bloqueo de pantalla encendida y botones grandes de corazón y huellita. En movimiento reducido el arco queda estático y se anuncia “Sorteo en curso…” hasta el ganador. El nombre cambiante es visual y no satura lectores de pantalla.
+- **Tómbola en dos actos:** con más de 80 participantes la rueda muestra primero bloques de 24 y, al revelarse el resultado, entra a la sub-rueda del bloque ganador. Es una representación visual: el índice ganador sigue viniendo del backend.
+- **Clip animado del ganador:** desde el diálogo de compartir se puede grabar y descargar un video vertical de ~5 s (1080×1920, WebM/MP4 según el navegador) con nombre, premio, ronda, confeti y marca; el PNG sigue disponible como respaldo.
+- **Mascota anfitriona 3D:** `frontend/src/assets/mascot-chihuahua.glb` es un GLB original generado por `frontend/scripts/build-mascot-glb.mjs` a partir de primitivas propias (sin modelos ni texturas de terceros), cubierto por la licencia MIT del repositorio. No es un modelo esculturado por artista. Aparece junto a la rueda, sostiene el cartel de ronda en el puente, señala durante la cuenta atrás y celebra al ganador. Se oculta en modo limpio.
+- **Banda sonora generativa:** pulsos suaves sincronizados con el giro y el revelado, escala distinta por temática y remate extra en `Gran final`. Solo suena si el sonido está activado.
+- **Guion del animador (`/presentador`):** página de solo lectura pensada para el móvil o tablet de quien anima el evento. La cabina abre un diálogo con QR y enlace para compartirla sin usar la contraseña de administrador; la conexión usa `mode=host` y no se cuenta como espectador ni como pantalla. Muestra barra de fases (`Espera → Cuenta atrás → Giro → Ganador`), una tarjeta `AHORA` que avanza sola con el estado real, cuenta atrás grande, nombre del ganador, premio, línea `LO QUE VIENE`, guion completo desplegable y vibración opcional. No tiene controles del sorteo.
+- Pruebas: backend con intensidad por ronda; frontend y E2E actualizados para los flujos existentes.
 - Pruebas: backend con premio, alias, tema automático, pantalla conectada y compatibilidad; frontend con ajuste de nombre/premio en tarjetas; E2E con ritual, QR, reacciones visibles, acta, CSV, cuatro plantillas, ensayo y modo limpio.
+
+## v0.5.0 — REPLAY, porra de la grada y marca blanca
+- **Repetición instantánea (`REPLAY · CÁMARA LENTA`):** en la cabina, al terminar una ronda, el botón `Repetición` llama a `POST /api/admin/replay` (autenticado y solo con la ronda completada; 409 en cualquier otra fase). El servidor publica un evento efímero `{id, at}` por WebSocket durante 6,5 s. Las pantallas cortan a una toma lateral en cámara lenta que reconstruye localmente los últimos 1,8 s del giro con `angleAt` y `pointerAt` (la misma trayectoria determinista del escenario), el puntero soltando la clavija y el sector ganador bajo la aguja, con rótulo de TV, rótulo inferior de ganador/ronda/premio y salida automática a la placa. En `/live` y en la cabina hay botón `Volver al ganador`; en `/screen` la repetición se reproduce sin controles. Con movimiento reducido se muestra el fotograma final estático. No se vuelve a sortear nada, no se alteran tiempos ni resultado, y el evento caduca solo (también al iniciar otra ronda, cambiar participantes o crear un evento nuevo).
+- **Porra de la grada (`¿Quién crees que gana?`):** juego de entretenimiento sin cuentas, sin dinero y sin cuotas. En `/live`, el visitante abre un diálogo con buscador por nombre o alias y elige a un participante elegible; puede cambiar su voto mientras la ronda no haya empezado. El mensaje WebSocket `predict:<id>` solo se acepta en espera o al terminar una ronda, con límite de frecuencia, un voto por visitante/ronda en memoria y validación contra la misma lista elegible del backend. En `/screen`, durante la espera aparece `La grada cree que gana…` con los tres nombres más votados, total y barras suaves; al salir el ganador se muestra `¡La grada acertó!` o `¡Sorpresa total!` (solo si hubo votos). El Modo hinchada también muestra el botón y el veredicto. **Los votos nunca influyen en la selección del ganador**; se bloquean al iniciar la ronda, se limpian para la siguiente al terminar y se descartan al cambiar participantes o reglas, crear un evento nuevo o reiniciar el servidor (estado efímero en memoria).
+- **Marca blanca y patrocinadores (`PUT /api/admin/branding`):** la cabina permite configurar nombre del evento, subtítulo, color de marca (`#RRGGBB`), logo y hasta 3 patrocinadores con nombre y logo. Las imágenes se leen localmente y se validan como PNG, JPEG o WebP (hasta 5 MB de archivo original; las imágenes grandes se redimensionan y comprimen automáticamente en el navegador a un data URI ligero de hasta 320 000 caracteres, por debajo del límite de 350 000 del servidor; sin SVG ni HTML); los patrocinadores sin nombre ni logo se descartan. La configuración se bloquea mientras hay un sorteo en curso, se persiste en SQLite y se conserva al crear un evento nuevo. Se aplica en vivo a la esquina de marca y la franja rotativa de patrocinadores en espera de `/screen`, la portada de atracción, la placa del ganador (incluido `/screen?clean=1`), la tarjeta PNG, el clip animado y el guion del animador. El color de marca solo tiñe los detalles de marca; la temática del escenario no cambia. Con la marca vacía se conserva exactamente la identidad CHIHUI y las tarjetas actuales; instalaciones con bases antiguas siguen funcionando sin migración.
+- Pruebas: backend con validación/persistencia de marca, votos por ronda, veredicto y evento de repetición; frontend con build y E2E para marca, porra y repetición. La aceptación visual final en dispositivos y proyector reales sigue siendo manual.

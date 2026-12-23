@@ -78,7 +78,7 @@ function drawPiece(c:CanvasRenderingContext2D,p:Piece,tilt:number,t:number){
  }
 }
 
-export function ConfettiOverlay({id,finishAt,clock,theme}:{id:string,finishAt:number,clock:React.RefObject<number>,theme:ThemeName}){
+export function ConfettiOverlay({id,finishAt,clock,theme,delayMs=0}:{id:string,finishAt:number,clock:React.RefObject<number>,theme:ThemeName,delayMs?:number}){
  const ref=useRef<HTMLCanvasElement>(null!);
  useEffect(()=>{
   const canvas=ref.current,ctx=canvas.getContext('2d');
@@ -92,7 +92,7 @@ export function ConfettiOverlay({id,finishAt,clock,theme}:{id:string,finishAt:nu
   resize();
   addEventListener('resize',resize);
   const draw=()=>{
-   const age=(Date.now()+clock.current-finishAt)/1000;
+   const age=(Date.now()+clock.current-finishAt-delayMs)/1000;
    ctx.setTransform(1,0,0,1,0,0);
    ctx.clearRect(0,0,canvas.width,canvas.height);
    if(age>LIFE)return;
@@ -119,6 +119,6 @@ export function ConfettiOverlay({id,finishAt,clock,theme}:{id:string,finishAt:nu
   };
   frame=requestAnimationFrame(draw);
   return ()=>{cancelAnimationFrame(frame);removeEventListener('resize',resize)};
- },[id,finishAt,clock,theme]);
+ },[id,finishAt,clock,theme,delayMs]);
  return <canvas ref={ref} className="confetti-overlay" aria-hidden="true"/>;
 }

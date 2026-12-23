@@ -8,9 +8,13 @@ import {themes,validTheme,type ThemeName} from './themes';
 import {useSoundPreference,setSoundPreference} from './sound-preference';
 import {EMPTY_ROOM,type Draw,type HistoryEntry,type Person,type Room} from './types';
 import {RefreshIcon,SpeakerIcon} from './Icons';
+import {AudienceMode} from './AudienceMode';
+import {PresenterPage} from './PresenterPage';
+import {normalizeBranding} from './branding';
+import {liveSocketUrl} from './api-config';
 
 const LOGO=new URL('./assets/amigos-chihuis.webp',import.meta.url).href;
-type LiveMode='viewer'|'admin'|'screen';
+type LiveMode='viewer'|'admin'|'screen'|'host';
 
 function Logo(){return <img className="brand-logo" src={LOGO} width={320} height={320} alt="Amigos Chihuis" decoding="async"/>;}
 
@@ -31,7 +35,7 @@ function useLive(mode:LiveMode){
   let heartbeat:ReturnType<typeof setInterval>;
   const connect=()=>{
    if(closed)return;
-   ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws/live?visitor='+encodeURIComponent(visitor())+'&mode='+mode);
+   ws=new WebSocket(liveSocketUrl(mode, visitor()));
    socket.current=ws;
    ws.onopen=()=>{setOnline(true);retry=0;heartbeat=setInterval(()=>{if(ws.readyState===1)ws.send('heartbeat')},10000)};
    ws.onmessage=event=>{const state=JSON.parse(event.data) as Room;clock.current=state.server_time-Date.now();setRoom(state)};
@@ -41,7 +45,7 @@ function useLive(mode:LiveMode){
   connect();
   return()=>{closed=true;clearTimeout(timer);clearInterval(heartbeat);ws?.close()};
  },[mode]);
- return {room,online,clock,react:(kind:'heart'|'paw')=>{if(socket.current?.readyState===1)socket.current.send('reaction:'+kind)}};
+ return {room,online,clock,react:(kind:'heart'|'paw')=>{if(socket.current?.readyState===1)socket.current.send('reaction:'+kind)},predict:(personId:string)=>{if(socket.current?.readyState===1)socket.current.send('predict:'+personId)}};
 }
 
 function BrandHeader({theme,room,online}:{theme:ThemeName,room:Room,online:boolean}){
@@ -53,16 +57,33 @@ function BrandHeader({theme,room,online}:{theme:ThemeName,room:Room,online:boole
 }
 
 function LiveApp({mode,clean}:{mode:LiveMode,clean:boolean}){
- const {room,online,clock,react}=useLive(mode);
+ const {room,online,clock,react,predict}=useLive(mode);
+ const [crowd,setCrowd]=useState(false);
+ const params=new URLSearchParams(location.search);
+ const attractParam=Number(params.get('atraccion'));
+ const attractDelayMs=Number.isFinite(attractParam)&&attractParam>0?attractParam*1000:undefined;
  const theme=validTheme(room.theme);
  const config=themes[theme];
+ const branding=normalizeBranding(room.branding);
  const atmosphere=!clean;
- return <div className={`app-theme mode-${mode}${clean?' mode-clean':''}`} data-theme={theme} style={{'--accent':config.accent,'--stage-background':config.background} as React.CSSProperties}>
+ return <div className={`app-theme mode-${mode}${clean?' mode-clean':''}`} data-theme={theme} style={{'--accent':config.accent,'--stage-background':config.background,'--brand-accent':branding.accent||config.accent} as React.CSSProperties}>
   {atmosphere&&<AmbientBackdrop theme={theme}/>}
   {mode!=='screen'&&<BrandHeader theme={theme} room={room} online={online}/>}
   {mode==='admin'
    ? <Admin room={room} online={online} clock={clock} logoUrl={LOGO}/>
-   : <Stage room={room} clock={clock} online={online} react={mode==='viewer'?react:undefined} logoUrl={LOGO} presentation={mode==='screen'} clean={clean} qrUrl={mode==='screen'?location.origin+'/live':undefined}/>}
+   : <Stage room={room} clock={clock} online={online} react={mode==='viewer'?react:undefined} predict={mode==='viewer'?predict:undefined} logoUrl={LOGO} presentation={mode==='screen'} clean={clean} qrUrl={mode==='screen'?location.origin+'/live':undefined} attractDelayMs={attractDelayMs} onCrowd={mode==='viewer'?()=>setCrowd(true):undefined}/>}
+  {mode==='viewer'&&!crowd&&room.status!=='WAITING'&&<button type="button" className="crowd-toggle" onClick={()=>setCrowd(true)} aria-pressed={crowd}><i aria-hidden="true"/>Modo hinchada</button>}
+  {mode==='viewer'&&crowd&&<AudienceMode room={room} clock={clock} online={online} react={react} predict={predict} onExit={()=>setCrowd(false)}/>}
+ </div>;
+}
+
+function HostApp(){
+ const {room,online,clock}=useLive('host');
+ const theme=validTheme(room.theme),config=themes[theme];
+ const branding=normalizeBranding(room.branding);
+ return <div className="app-theme mode-host" data-theme={theme} style={{'--accent':config.accent,'--stage-background':config.background,'--brand-accent':branding.accent||config.accent} as React.CSSProperties}>
+  <AmbientBackdrop theme={theme}/>
+  <PresenterPage room={room} clock={clock} online={online}/>
  </div>;
 }
 
@@ -114,11 +135,12 @@ function RehearsalScreen({clean}:{clean:boolean}){
 }
 
 function App(){
- const mode:LiveMode=location.pathname==='/admin'?'admin':location.pathname==='/screen'?'screen':'viewer';
+ const mode:LiveMode=location.pathname==='/admin'?'admin':location.pathname==='/screen'?'screen':location.pathname==='/presentador'?'host':'viewer';
  const params=new URLSearchParams(location.search);
  const flag=(name:string)=>params.has(name)&&params.get(name)!=='0';
  const clean=mode==='screen'&&flag('clean');
  const rehearsal=mode==='screen'&&flag('ensayo');
+ if(mode==='host')return <HostApp/>;
  if(rehearsal)return <RehearsalScreen clean={clean}/>;
  return <LiveApp mode={mode} clean={clean}/>;
 }

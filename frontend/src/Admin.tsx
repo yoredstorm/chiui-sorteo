@@ -6,7 +6,32 @@ import {useSoundPreference,setSoundPreference} from './sound-preference';
 import {renderWinnerCard,downloadWinner} from './share-card';
 import {downloadHistoryCsv} from './csv';
 import {ArrowUpRightIcon,CloseIcon,FullscreenIcon} from './Icons';
-import type {HistoryEntry,Room} from './types';
+import {QrCode} from './QrCode';
+import {normalizeBranding,brandingKey,readBrandImage} from './branding';
+import {INTENSITY_LABELS,validIntensity,type Intensity} from './types';
+import type {Branding,HistoryEntry,Room,Sponsor} from './types';
+import {apiUrl} from './api-config';
+
+function HostGuideDialog({onClose}:{onClose:()=>void}){
+ const dialog=useRef<HTMLDialogElement>(null);
+ const [note,setNote]=useState('');
+ const url=location.origin+'/presentador';
+ useEffect(()=>{const node=dialog.current;if(node&&!node.open)node.showModal();return()=>{if(node?.open)node.close()};},[]);
+ async function copy(){try{await navigator.clipboard.writeText(url);setNote('Enlace copiado.');}catch{setNote(url);}}
+ return <dialog ref={dialog} className="host-guide-dialog" aria-labelledby="host-guide-title" onCancel={event=>{event.preventDefault();onClose();}}>
+  <div className="host-guide-head"><div><span className="eyebrow">SOLO LECTURA</span><h2 id="host-guide-title">Guion del animador</h2></div><button type="button" className="host-guide-close" aria-label="Cerrar guion del animador" onClick={onClose}><CloseIcon/></button></div>
+  <p className="host-guide-copy">Ábrelo en el móvil o tablet de quien anima el evento. Verá una indicación grande que avanza sola con cada fase, el nombre del ganador y el premio. No necesita contraseña y no tiene controles del sorteo.</p>
+  <div className="host-guide-body">
+   <QrCode value={url} size={190} label="Código QR para abrir el guion del animador"/>
+   <div className="host-guide-info">
+    <strong>{url}</strong>
+    <div className="host-guide-actions"><button type="button" className="btn-secondary" onClick={()=>void copy()}>Copiar enlace</button><a className="btn-secondary" href="/presentador" target="_blank" rel="noreferrer">Abrir en otra pestaña <ArrowUpRightIcon/></a></div>
+    {note&&<p className="inline-note" role="status">{note}</p>}
+    <small>El dispositivo del animador no se cuenta como espectador ni como pantalla conectada.</small>
+   </div>
+  </div>
+ </dialog>;
+}
 
 type DraftPerson={name:string,alias:string};
 type ApiResult={ok:boolean,data?:Record<string,unknown>};
@@ -34,8 +59,9 @@ function isTypingTarget(target:EventTarget|null){
 }
 function slug(value:string){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-+|-+$/g,'').toLowerCase()||'ganador';}
 
-function ActaDialog({entries,theme,logoUrl,onClose}:{entries:HistoryEntry[],theme:ThemeName,logoUrl:string,onClose:()=>void}){
+function ActaDialog({entries,theme,logoUrl,branding,onClose}:{entries:HistoryEntry[],theme:ThemeName,logoUrl:string,branding:Branding,onClose:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null);
+ const cardBrandKey=JSON.stringify(branding??null);
  const [cards,setCards]=useState<Record<number,{url?:string,blob?:Blob,error?:string}>>({});
  useEffect(()=>{
   const node=dialog.current;if(node&&!node.open)node.showModal();
@@ -47,7 +73,7 @@ function ActaDialog({entries,theme,logoUrl,onClose}:{entries:HistoryEntry[],them
    for(let index=0;index<entries.length;index++){
     if(cancelled)break;
     try{
-     const blob=await renderWinnerCard(entries[index].winner.name,theme,logoUrl,entries[index].prize??'');
+     const blob=await renderWinnerCard(entries[index].winner.name,theme,logoUrl,entries[index].prize??'',branding);
      if(cancelled)continue;
      const url=URL.createObjectURL(blob);urls.push(url);
      setCards(previous=>({...previous,[index]:{url,blob}}));
@@ -58,7 +84,8 @@ function ActaDialog({entries,theme,logoUrl,onClose}:{entries:HistoryEntry[],them
    }
   })();
   return ()=>{cancelled=true;urls.forEach(url=>URL.revokeObjectURL(url));};
- },[entries,theme,logoUrl]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[entries,theme,logoUrl,cardBrandKey]);
  return <dialog ref={dialog} className="acta-dialog" aria-labelledby="acta-title" onCancel={event=>{event.preventDefault();onClose();}}>
   <div className="acta-head">
    <div><span className="eyebrow">CIERRE DEL EVENTO</span><h2 id="acta-title">Acta del evento</h2><p>{entries.length} {entries.length===1?'ronda registrada':'rondas registradas'} · {new Set(entries.map(entry=>entry.winner.id)).size} {new Set(entries.map(entry=>entry.winner.id)).size===1?'ganador único':'ganadores únicos'}</p></div>
@@ -92,6 +119,10 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
  const [savedPeopleKey,setSavedPeopleKey]=useState('');
  const [prize,setPrize]=useState('');
  const [savedPrize,setSavedPrize]=useState('');
+ const [branding,setBranding]=useState<Branding>(()=>normalizeBranding(room.branding));
+ const [savedBrandingKey,setSavedBrandingKey]=useState(()=>brandingKey(normalizeBranding(room.branding)));
+ const [brandingNote,setBrandingNote]=useState('');
+ const [brandingError,setBrandingError]=useState('');
  const [message,setMessage]=useState('');
  const [participantNote,setParticipantNote]=useState('');
  const [prizeNote,setPrizeNote]=useState('');
@@ -102,6 +133,7 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
  const [showLive,setShowLive]=useState(()=>['COUNTDOWN','SPINNING','REVEALING'].includes(room.status));
  const [resetRevision,setResetRevision]=useState<number|null>(null);
  const [actaEntries,setActaEntries]=useState<HistoryEntry[]|null>(null);
+ const [hostGuideOpen,setHostGuideOpen]=useState(false);
  const [isFullscreen,setIsFullscreen]=useState(false);
  const soundOn=useSoundPreference();
  const seenEvent=useRef(room.event_id);
@@ -115,12 +147,21 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
  const draftKey=peopleKey(draft.people);
  const namesDirty=auth&&draftKey!==savedPeopleKey;
  const prizeDirty=auth&&normalizePrize(prize)!==savedPrize;
+ const brandingDirty=auth&&brandingKey(branding)!==savedBrandingKey;
+ const themeAccent=themes[theme].accent;
  const duplicates:Record<string,number>={};
  for(const person of draft.people)duplicates[person.name]=(duplicates[person.name]??0)+1;
  const duplicateCount=Object.values(duplicates).reduce((sum,count)=>sum+Math.max(0,count-1),0);
  const invalidName=draft.people.some(person=>person.name.length>80)||draft.invalid>0;
  const invalidAlias=draft.people.some(person=>person.alias.length>24);
  const draftInvalid=invalidName||invalidAlias||draft.people.length>500;
+ const serverBrandingKey=brandingKey(normalizeBranding(room.branding));
+ useEffect(()=>{
+  if(!auth||brandingDirty||serverBrandingKey===savedBrandingKey)return;
+  const next=normalizeBranding(room.branding);
+  setBranding(next);setSavedBrandingKey(serverBrandingKey);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[auth,serverBrandingKey,savedBrandingKey,brandingDirty]);
  const wonIds=new Set(room.history.map(entry=>entry.winner.id));
  const eligibleNext=room.unique_winners?room.participants.filter(person=>!wonIds.has(person.id)).length:room.participants.length;
  const nextRound=room.history.length+1;
@@ -140,7 +181,7 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
  async function api(path:string,method='GET',body?:unknown):Promise<ApiResult>{
   setBusy(true);
   try{
-   const response=await fetch(path,{method,headers:{Authorization:'Bearer '+password,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+   const response=await fetch(apiUrl(path),{method,headers:{Authorization:'Bearer '+password,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
    let data:Record<string,unknown>={};
    try{data=await response.json();}catch{data={};}
    if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'Operación inválida');
@@ -158,6 +199,7 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
   if(!auth||seenEvent.current===room.event_id)return;
   seenEvent.current=room.event_id;
   setNames('');setSavedPeopleKey('');setPrize('');setSavedPrize('');
+  setBrandingNote('');setBrandingError('');
   setResetRevision(null);setConfirmOpen(false);setShowLive(false);setActaEntries(null);setMessage('');
  },[room.event_id,auth]);
  useEffect(()=>{
@@ -171,6 +213,8 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
   const initial=textFromPeople(room.participants);
   setNames(initial);setSavedPeopleKey(peopleKey(room.participants));
   setPrize(room.prize??'');setSavedPrize(normalizePrize(room.prize??''));
+  const nextBranding=normalizeBranding(room.branding);
+  setBranding(nextBranding);setSavedBrandingKey(brandingKey(nextBranding));setBrandingNote('');setBrandingError('');
   setMessage('');setParticipantNote('');setPrizeNote('');setLinkNote('');
   setConfirmOpen(false);setResetRevision(null);setActaEntries(null);setPendingStart(false);
   setShowLive(['COUNTDOWN','SPINNING','REVEALING'].includes(room.status));
@@ -205,6 +249,46 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
   return true;
  }
 
+ function patchBranding(patch:Partial<Branding>){
+  setBranding(previous=>({...previous,...patch}));
+  setBrandingNote('');setBrandingError('');
+ }
+ function updateSponsor(index:number,patch:Partial<Sponsor>){
+  setBranding(previous=>({...previous,sponsors:previous.sponsors.map((sponsor,position)=>position===index?{...sponsor,...patch}:sponsor)}));
+  setBrandingNote('');setBrandingError('');
+ }
+ function addSponsor(){
+  setBranding(previous=>previous.sponsors.length>=3?previous:{...previous,sponsors:[...previous.sponsors,{name:'',logo:null}]});
+  setBrandingNote('');setBrandingError('');
+ }
+ function removeSponsor(index:number){
+  setBranding(previous=>({...previous,sponsors:previous.sponsors.filter((_,position)=>position!==index)}));
+  setBrandingNote('');setBrandingError('');
+ }
+ async function uploadBrandLogo(file:File){
+  setBrandingError('');setBrandingNote('Optimizando imagen…');
+  try{const uri=await readBrandImage(file);patchBranding({logo:uri});}
+  catch(error){setBrandingNote('');setBrandingError(error instanceof Error?error.message:'No se pudo cargar la imagen.');}
+ }
+ async function uploadSponsorLogo(index:number,file:File){
+  setBrandingError('');setBrandingNote('Optimizando imagen…');
+  try{const uri=await readBrandImage(file);updateSponsor(index,{logo:uri});}
+  catch(error){setBrandingNote('');setBrandingError(error instanceof Error?error.message:'No se pudo cargar la imagen.');}
+ }
+ async function saveBranding(){
+  if(busy||locked)return;
+  const payload=normalizeBranding(branding);
+  const result=await api('/api/admin/branding','PUT',payload);
+  if(!result.ok)return;
+  const saved=normalizeBranding(result.data?.branding??payload);
+  setBranding(saved);setSavedBrandingKey(brandingKey(saved));setBrandingNote('Marca guardada.');setBrandingError('');setMessage('');
+ }
+ async function triggerReplay(){
+  if(busy||locked||!online)return;
+  const result=await api('/api/admin/replay','POST');
+  if(result.ok)setMessage('');
+ }
+
  async function changeTheme(value:string){
   const result=await api('/api/admin/theme','PUT',{theme:value});
   if(result.ok)setMessage('');
@@ -217,6 +301,11 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
 
  async function toggleRule(){
   const result=await api('/api/admin/rules','PUT',{unique_winners:!room.unique_winners});
+  if(result.ok)setMessage('');
+ }
+
+ async function changeIntensity(value:Intensity){
+  const result=await api('/api/admin/intensity','PUT',{intensity:value});
   if(result.ok)setMessage('');
  }
 
@@ -257,7 +346,9 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
   if(result.ok){
    const nextEvent=typeof result.data?.event_id==='string'?result.data.event_id:room.event_id;
    seenEvent.current=nextEvent as string;
+   const keptBranding=normalizeBranding(room.branding);
    setNames('');setSavedPeopleKey('');setPrize('');setSavedPrize('');
+   setBranding(keptBranding);setSavedBrandingKey(brandingKey(keptBranding));setBrandingNote('');setBrandingError('');
    setShowLive(false);setConfirmOpen(false);setActaEntries(null);setPendingStart(false);
    setPrizeNote('');setLinkNote('');setMessage('');
    setParticipantNote('Nuevo evento listo. Agrega los participantes.');
@@ -313,18 +404,22 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
     <h2 className="pilot-title">{statusTitle}</h2>
     <p className={'pilot-summary'+(startBlocker&&!locked&&!done?' is-warn':'')}>{statusSummary}</p>
    </div>
-   <div className="pilot-chips">
-    <button type="button" className={'pilot-chip'+(activeScreens>0?' is-on':' is-warn')} onClick={()=>window.open('/screen','_blank','noopener')} title="Abrir pantalla de presentación">
-     <i aria-hidden="true"/>{activeScreens>0?`Pantalla conectada${activeScreens>1?' ×'+activeScreens:''}`:'Sin pantalla'}
-    </button>
-    <button type="button" className={'pilot-chip'+(soundOn?' is-on':'')} aria-pressed={soundOn} onClick={()=>setSoundPreference(!soundOn)} title="Preferencia de sonido para este navegador">
-     <i aria-hidden="true"/>{soundOn?'Sonido activado':'Sonido apagado'}
-    </button>
-    <button type="button" className="pilot-icon-btn" onClick={toggleFullscreen} aria-label={isFullscreen?'Salir de pantalla completa':'Pantalla completa'} title="Pantalla completa (F)"><FullscreenIcon/></button>
-   </div>
-   <div className="pilot-cta">
-    {locked&&!showLive&&<button type="button" className="btn-secondary" onClick={()=>setShowLive(true)}>Ver ronda</button>}
-    <button type="button" className="btn-primary pilot-start" disabled={ctaDisabled} onClick={onCta} aria-label={ctaLabel}>{ctaLabel}</button>
+   <div className="pilot-tools">
+    <div className="pilot-chips">
+     <button type="button" className={'pilot-chip'+(activeScreens>0?' is-on':' is-warn')} onClick={()=>window.open('/screen','_blank','noopener')} title="Abrir pantalla de presentación">
+      <i aria-hidden="true"/>{activeScreens>0?`Pantalla conectada${activeScreens>1?' ×'+activeScreens:''}`:'Sin pantalla'}
+     </button>
+     <button type="button" className={'pilot-chip'+(soundOn?' is-on':'')} aria-pressed={soundOn} onClick={()=>setSoundPreference(!soundOn)} title="Preferencia de sonido para este navegador">
+      <i aria-hidden="true"/>{soundOn?'Sonido activado':'Sonido apagado'}
+     </button>
+     <button type="button" className="pilot-chip" onClick={()=>setHostGuideOpen(true)} title="Abrir el guion de solo lectura para el animador">Guion del animador</button>
+     <button type="button" className="pilot-icon-btn" onClick={toggleFullscreen} aria-label={isFullscreen?'Salir de pantalla completa':'Pantalla completa'} title="Pantalla completa (F)"><FullscreenIcon/></button>
+    </div>
+    <div className="pilot-cta">
+     {done&&<button type="button" className="btn-secondary pilot-replay" disabled={busy||!online} onClick={()=>void triggerReplay()} title="Repetir en cámara lenta los últimos segundos del giro">Repetición</button>}
+     {locked&&!showLive&&<button type="button" className="btn-secondary" onClick={()=>setShowLive(true)}>Ver ronda</button>}
+     <button type="button" className="btn-primary pilot-start" disabled={ctaDisabled} onClick={onCta} aria-label={ctaLabel}>{ctaLabel}</button>
+    </div>
    </div>
    <p className="pilot-shortcut" aria-hidden="true"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> inicia · <kbd>F</kbd> pantalla completa</p>
   </section>
@@ -335,7 +430,7 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
    <div>
     <h3 id="pilot-confirm-title">¿Iniciar la ronda {nextRound}?</h3>
     <p><b>{eligibleNext}</b> participantes en la ruleta · <b>{room.unique_winners?'Un premio por persona':'Se permite repetir ganador'}</b></p>
-    <p>{normalizedPrize?<>Premio: <b>{normalizedPrize}</b></>:'Sin premio asignado'} · Temática: <b>{themes[theme].label}</b>{prizeDirty?' · El premio se guardará antes de iniciar.':''}</p>
+    <p>{normalizedPrize?<>Premio: <b>{normalizedPrize}</b></>:'Sin premio asignado'} · Temática: <b>{themes[theme].label}</b> · Intensidad: <b>{INTENSITY_LABELS[validIntensity(room.intensity)]}</b>{prizeDirty?' · El premio se guardará antes de iniciar.':''}</p>
    </div>
    <div className="pilot-confirm-actions">
     <button type="button" className="btn-secondary" disabled={busy} onClick={()=>setConfirmOpen(false)}>Cancelar</button>
@@ -387,6 +482,16 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
       <button type="button" className="rule-toggle" aria-pressed={!!room.unique_winners} disabled={busy||locked||!online} onClick={()=>void toggleRule()}>{room.unique_winners?'Un premio por persona: activo':'Un premio por persona: apagado'}</button>
       <p className="field-help">Quien gane sale de la siguiente ruleta y queda marcado como ya ganó. Apágalo para que puedan repetir.</p>
      </div>
+
+     <div className="option-group">
+      <span className="field-label">Intensidad de gala</span>
+      <div className="intensity-picker" role="group" aria-label="Intensidad de gala">
+       {(['intimate','show','gala'] as const).map(value=>
+        <button type="button" key={value} className="intensity-btn" aria-pressed={validIntensity(room.intensity)===value} disabled={busy||locked||!online} onClick={()=>void changeIntensity(value)}>{INTENSITY_LABELS[value]}</button>
+       )}
+      </div>
+      <p className="field-help">Ajusta luces, cámara, confeti y música de la próxima ronda. No influye en el resultado.</p>
+     </div>
     </section>
 
     <section className="panel screen-panel">
@@ -398,6 +503,66 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
       <a className="btn-link" href="/screen?clean=1" target="_blank" rel="noreferrer">Modo limpio para OBS <ArrowUpRightIcon/></a>
      </div>
      {linkNote&&<p className="inline-note" role="status">{linkNote}</p>}
+    </section>
+
+    <section className="panel branding-panel">
+     <div className="panel-head"><span className="step-number">4</span><div><h3>Marca y patrocinadores</h3><p>Nombre, logo, color y apoyos para pantalla, placa, tarjeta, video y guion.</p></div></div>
+     <div className="branding-fields">
+      <div>
+       <label className="field-label" htmlFor="branding-title">Nombre del evento</label>
+       <input id="branding-title" type="text" value={branding.title} maxLength={60} placeholder="CHIHUI Sorteo" disabled={locked} onChange={event=>patchBranding({title:event.target.value})}/>
+      </div>
+      <div>
+       <label className="field-label" htmlFor="branding-subtitle">Subtítulo</label>
+       <input id="branding-subtitle" type="text" value={branding.subtitle} maxLength={90} placeholder="La suerte tiene cuatro patitas" disabled={locked} onChange={event=>patchBranding({subtitle:event.target.value})}/>
+      </div>
+     </div>
+     <div className="branding-field">
+      <span className="field-label">Color de marca</span>
+      <div className="branding-color-row">
+       <input type="color" aria-label="Color de marca" value={branding.accent||themeAccent} disabled={locked} onChange={event=>patchBranding({accent:event.target.value.toLowerCase()})}/>
+       <code>{branding.accent||themeAccent}</code>
+       <button type="button" className="btn-secondary branding-mini-btn" disabled={locked||!branding.accent} onClick={()=>patchBranding({accent:''})}>Usar color de la temática</button>
+      </div>
+      <p className="field-help">Tiñe detalles de marca en la placa, la franja, la tarjeta, el video y el guion. No cambia la temática del escenario.</p>
+     </div>
+     <div className="branding-field">
+      <label className="field-label" htmlFor="branding-logo">Logo del evento <span>(opcional)</span></label>
+      <div className="branding-logo-row">
+       {branding.logo&&<img className="branding-logo-preview" src={branding.logo} alt="Vista previa del logo del evento" decoding="async"/>}
+       <input id="branding-logo" type="file" accept="image/png,image/jpeg,image/webp" disabled={locked} onChange={event=>{const file=event.target.files?.[0]??null;event.currentTarget.value='';if(file)void uploadBrandLogo(file);}}/>
+       {branding.logo&&<button type="button" className="branding-remove" disabled={locked} onClick={()=>patchBranding({logo:null})}>Quitar logo</button>}
+      </div>
+      <p className="field-help">PNG, JPEG o WebP hasta 5 MB. Las imágenes grandes se optimizan automáticamente para las pantallas. Si no subes logo, se usa el de CHIHUI.</p>
+     </div>
+     <div className="option-group">
+      <div className="branding-sponsors-head"><span className="field-label">Patrocinadores <span>(hasta 3)</span></span><small>{branding.sponsors.length}/3</small></div>
+      {branding.sponsors.length===0&&<p className="field-help">Aparecen en una franja discreta durante la espera y en la placa, la tarjeta, el video y el guion.</p>}
+      {branding.sponsors.map((sponsor,index)=>
+       <div className="sponsor-editor" key={index}>
+        <div className="sponsor-editor-head">
+         <strong>Patrocinador {index+1}</strong>
+         <button type="button" className="branding-remove" disabled={locked} onClick={()=>removeSponsor(index)} aria-label={`Quitar patrocinador ${index+1}`}>Quitar</button>
+        </div>
+        <label className="sr-only" htmlFor={`sponsor-name-${index}`}>Nombre del patrocinador {index+1}</label>
+        <input id={`sponsor-name-${index}`} type="text" value={sponsor.name} maxLength={40} placeholder="Nombre del patrocinador" disabled={locked} onChange={event=>updateSponsor(index,{name:event.target.value})}/>
+        <div className="branding-logo-row">
+         {sponsor.logo&&<img className="branding-logo-preview" src={sponsor.logo} alt="" decoding="async"/>}
+         <input id={`sponsor-logo-${index}`} type="file" accept="image/png,image/jpeg,image/webp" aria-label={`Logo del patrocinador ${index+1}`} disabled={locked} onChange={event=>{const file=event.target.files?.[0]??null;event.currentTarget.value='';if(file)void uploadSponsorLogo(index,file);}}/>
+         {sponsor.logo&&<button type="button" className="branding-remove" disabled={locked} onClick={()=>updateSponsor(index,{logo:null})}>Quitar logo</button>}
+        </div>
+       </div>
+      )}
+      <button type="button" className="btn-secondary branding-add" disabled={locked||busy||branding.sponsors.length>=3} onClick={addSponsor}>Añadir patrocinador</button>
+     </div>
+     {brandingError&&<p className="field-error" role="alert">{brandingError}</p>}
+     {brandingNote&&<p className="inline-note" role="status">{brandingNote}</p>}
+     <div className="panel-actions">
+      <button type="button" className="btn-secondary" disabled={busy||locked||!online||!brandingDirty} onClick={()=>void saveBranding()}>Guardar marca</button>
+      {brandingDirty&&<span className="meta-dirty">Cambios sin guardar</span>}
+      {locked&&<span className="inline-hint">Se bloquea durante un sorteo en curso.</span>}
+     </div>
+     <p className="field-help">Los cambios se aplican en vivo a todas las pantallas conectadas. Los datos de marca se conservan al crear un evento nuevo.</p>
     </section>
 
     <section className="panel history-panel-wrap">
@@ -427,6 +592,7 @@ export function Admin({room,online,clock,logoUrl}:{room:Room,online:boolean,cloc
    <div className="admin-stage"><Stage room={room} clock={clock} online={online} logoUrl={logoUrl} admin/></div>
   </div>
 
-  {actaEntries&&<ActaDialog entries={actaEntries} theme={theme} logoUrl={logoUrl} onClose={()=>setActaEntries(null)}/>}
+  {hostGuideOpen&&<HostGuideDialog onClose={()=>setHostGuideOpen(false)}/>}
+  {actaEntries&&<ActaDialog entries={actaEntries} theme={theme} logoUrl={logoUrl} branding={normalizeBranding(room.branding)} onClose={()=>setActaEntries(null)}/>}
  </div>;
 }

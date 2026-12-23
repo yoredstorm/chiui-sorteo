@@ -4,9 +4,10 @@ import * as THREE from 'three';
 import {glowTexture} from './glow';
 import {themeShape} from './shapes';
 import {themes,type ThemeName} from './themes';
+import type {Intensity} from './types';
 
 type Draw={finish_at:number};
-type Props={draw:Draw|null,clock:React.RefObject<number>,reduced:boolean,quality:'low'|'high',theme:ThemeName};
+type Props={draw:Draw|null,clock:React.RefObject<number>,reduced:boolean,quality:'low'|'high',theme:ThemeName,intensity?:Intensity};
 
 const LIFE=6.5,GRAVITY=6;
 const random=(seed:number)=>{const x=Math.sin(seed*127.1+311.7)*43758.5453;return x-Math.floor(x)};
@@ -87,8 +88,9 @@ function Flash({draw,clock,color}:{draw:Draw,clock:React.RefObject<number>,color
  </mesh>;
 }
 
-export function Confetti3D({draw,clock,reduced,quality,theme}:Props){
- const total=quality==='high'?280:100;
+export function Confetti3D({draw,clock,reduced,quality,theme,intensity='show'}:Props){
+ const level=intensity==='gala'?1.6:intensity==='intimate'?.38:1;
+ const total=Math.round((quality==='high'?280:100)*level);
  const strips=useMemo(()=>pieces(Math.round(total*.58),0),[total]);
  const dots=useMemo(()=>pieces(Math.round(total*.16),1000),[total]);
  const figures=useMemo(()=>pieces(Math.round(total*.26),2000),[total]);

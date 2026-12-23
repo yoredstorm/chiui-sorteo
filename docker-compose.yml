@@ -5,6 +5,7 @@ services:
       - "127.0.0.1:8080:8000"
     environment:
       CHIUI_ADMIN_PASSWORD: ${CHIUI_ADMIN_PASSWORD:?Configure CHIUI_ADMIN_PASSWORD in .env}
+      CHIUI_CORS_ORIGINS: ${CHIUI_CORS_ORIGINS:-}
     volumes:
       - chiui-data:/app/data
     restart: unless-stopped

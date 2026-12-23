@@ -7,9 +7,10 @@ import {Confetti3D} from './Confetti3D';
 import {GlowBulbs} from './Lights';
 import {SeasonalScene} from './SeasonalScene';
 import {themes,type ThemeName} from './themes';
+import type {Intensity} from './types';
 
 type Draw={id:string,spin_at:number,land_at:number,finish_at:number};
-type Props={draw:Draw|null,clock:React.RefObject<number>,reduced:boolean,quality:'low'|'high',theme:ThemeName,clean?:boolean,celebrationDelay?:number};
+type Props={draw:Draw|null,clock:React.RefObject<number>,reduced:boolean,quality:'low'|'high',theme:ThemeName,clean?:boolean,celebrationDelay?:number,phase?:string,intensity?:Intensity};
 const TAU=Math.PI*2;
 
 function StudioEnvironment(){
@@ -43,14 +44,15 @@ export function RimLights({draw,clock,reduced,theme}:Omit<Props,'quality'>){
  }}/>;
 }
 
-function LightRig({draw,clock,reduced,quality,theme}:Props){
+function LightRig({draw,clock,reduced,quality,theme,intensity='show'}:Props){
  const key=useRef<THREE.DirectionalLight>(null!);
+ const level=intensity==='gala'?1.12:intensity==='intimate'?.86:1;
  useFrame(()=>{
   const t=Date.now()+clock.current;
   const active=!!draw&&t>=draw.spin_at&&t<draw.finish_at;
   const age=draw?(t-draw.finish_at)/1000:-1;
   const celebrate=!reduced&&age>=0&&age<5;
-  key.current.intensity=reduced?1.2:active?1.38+.08*Math.sin(t*.005):celebrate?1.48:1.26+.04*Math.sin(t*.0014);
+  key.current.intensity=(reduced?1.2:active?1.38+.08*Math.sin(t*.005):celebrate?1.48:1.26+.04*Math.sin(t*.0014))*level;
  });
  return <>
   <hemisphereLight args={['#fff4e6','#463258',.4]}/>
@@ -64,7 +66,7 @@ export function StageEffects(props:Props){
  const metal=themes[props.theme].metal;
  const confettiDraw=props.draw?{...props.draw,finish_at:props.draw.finish_at+(props.celebrationDelay??0)}:null;
  return <>
-  <CameraMotion draw={props.draw} clock={props.clock} reduced={props.reduced}/>
+  <CameraMotion draw={props.draw} clock={props.clock} reduced={props.reduced} phase={props.phase} intensity={props.intensity}/>
   <LightRig {...props}/>
   {props.quality==='high'&&<StudioEnvironment/>}
   <mesh receiveShadow position={[0,-2.83,-.35]} scale={[1.65,.4,1]}>
@@ -79,7 +81,7 @@ export function StageEffects(props:Props){
    <torusGeometry args={[2.73,.023,8,96]}/>
    <meshBasicMaterial color={themes[props.theme].accent} transparent opacity={.55}/>
   </mesh>
-  {props.clean?null:<Confetti3D {...props} draw={confettiDraw}/>}
+  {props.clean?null:<Confetti3D {...props} draw={confettiDraw} intensity={props.intensity}/>}
   {props.clean?null:<SeasonalScene theme={props.theme} reduced={props.reduced} quality={props.quality} clock={props.clock}/>}
   <PrizeTrophy {...props}/>
  </>;
